@@ -30,10 +30,14 @@ class StorageModule : StatModule {
                 val free = stat.availableBytes
                 val used = if (total > 0) 100.0 * (total - free) / total else null
                 Sample(
-                    System.currentTimeMillis(), used, "%",
-                    mapOf(
+                    timestampMs = System.currentTimeMillis(),
+                    value = used,
+                    unit = "%",
+                    details = mapOf(
                         "Space" to "${formatGb(free, 100.0)} free of ${formatGb(total, 100.0)}",
                     ),
+                    // Numeric readings for widgets, so they do not have to parse the "Space" string.
+                    extras = mapOf("freeBytes" to free.toDouble(), "totalBytes" to total.toDouble()),
                 )
             } catch (e: Exception) {
                 Sample(System.currentTimeMillis(), null, "%", mapOf("status" to "Storage not readable"))
