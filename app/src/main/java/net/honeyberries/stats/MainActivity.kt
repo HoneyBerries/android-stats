@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
@@ -141,6 +142,9 @@ private fun MainScaffold(repo: SettingsRepository, settings: AppSettings) {
         ROUTE_PROBE -> ROUTE_SETTINGS
         else -> ROUTE_OVERVIEW
     }
+    // System Back goes to the parent page instead of closing the app. Off on the Overview.
+    BackHandler(enabled = backTarget != null) { route = backTarget!! }
+
     val title = when (current) {
         ROUTE_OVERVIEW -> "Overview"
         ROUTE_SETTINGS -> "Settings"
