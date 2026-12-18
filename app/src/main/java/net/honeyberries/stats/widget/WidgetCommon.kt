@@ -59,24 +59,44 @@ import kotlin.math.roundToInt
 
 // ---- Palette ----
 
+/** Background of the widget card in light mode. */
 val WIDGET_SURFACE_DAY = Color(0xFFF2F2F7)
+/** Background of the widget card in dark mode. */
 val WIDGET_SURFACE_NIGHT = Color(0xFF1C1C1E)
+/** Main text colour in light mode. */
 val TEXT_PRIMARY_DAY = Color(0xFF1C1C1E)
+/** Main text colour in dark mode. */
 val TEXT_PRIMARY_NIGHT = Color(0xFFFFFFFF)
+/** Dimmer label colour in light mode. */
 val TEXT_SECONDARY_DAY = Color(0xFF6E6E73)
+/** Dimmer label colour in dark mode. */
 val TEXT_SECONDARY_NIGHT = Color(0xFFAEAEB2)
+/** Background colour of progress bars and gauge tracks in light mode. */
 val TRACK_DAY = Color(0x33000000)
+/** Background colour of progress bars and gauge tracks in dark mode. */
 val TRACK_NIGHT = Color(0x40FFFFFF)
 
+/** Green used for healthy or low-load values. */
 val GREEN = Color(0xFF34C759)
+/** Amber used for moderate values. */
 val AMBER = Color(0xFFFFB000)
+/** Orange used for high values or low battery warnings. */
 val ORANGE = Color(0xFFFF7A1A)
+/** Red used for critical values. */
 val RED = Color(0xFFFF3B30)
+/** Purple used for network readings. */
 val PURPLE = Color(0xFFAF52DE)
+/** Blue used as the default accent. */
 val BLUE = Color(0xFF2196F3)
+/** Grey used when a value is not available. */
 val NEUTRAL = Color(0xFF8E8E93)
 
-/** One accent colour per module, matching the in-app cards. */
+/**
+ * Returns the accent colour for a module, matching the colours used in the app.
+ *
+ * @param moduleId The module's id, such as "cpu" or "ram".
+ * @return The accent colour for that module, or blue if the id is unknown.
+ */
 fun widgetAccent(moduleId: String): Color = when (moduleId) {
     "cpu" -> BLUE
     "ram" -> Color(0xFF4CAF50)
@@ -86,12 +106,43 @@ fun widgetAccent(moduleId: String): Color = when (moduleId) {
     else -> BLUE
 }
 
+/**
+ * Makes a colour provider that uses the same colour in light and dark mode.
+ *
+ * @param color The colour to use in both modes.
+ * @return A colour provider that always returns [color].
+ */
 fun solid(color: Color): ColorProvider = ColorProvider(color, color)
+
+/**
+ * Returns the main text colour, which changes between light and dark mode.
+ *
+ * @return A colour provider with the primary text colours.
+ */
 fun primaryText(): ColorProvider = ColorProvider(TEXT_PRIMARY_DAY, TEXT_PRIMARY_NIGHT)
+
+/**
+ * Returns the dimmer label colour, which changes between light and dark mode.
+ *
+ * @return A colour provider with the secondary text colours.
+ */
 fun secondaryText(): ColorProvider = ColorProvider(TEXT_SECONDARY_DAY, TEXT_SECONDARY_NIGHT)
+
+/**
+ * Returns the background colour for progress bars and gauge tracks.
+ *
+ * @return A colour provider with the track colours for light and dark mode.
+ */
 fun trackColor(): ColorProvider = ColorProvider(TRACK_DAY, TRACK_NIGHT)
 
-/** Severity colour for a percent value. Battery is inverted: low is bad. */
+/**
+ * Picks a colour that shows how high or low a percentage is.
+ * For battery the scale is reversed, so a low charge shows as bad.
+ *
+ * @param moduleId The module's id. "battery" uses the reversed scale.
+ * @param percent The value as a percentage from 0 to 100.
+ * @return Green, amber, orange or red, depending on the value.
+ */
 fun severity(moduleId: String, percent: Double): Color =
     if (moduleId == "battery") {
         when {
@@ -108,7 +159,12 @@ fun severity(moduleId: String, percent: Double): Color =
         }
     }
 
-/** Formats a bytes-per-second rate with auto units (B/s, KB/s, MB/s). */
+/**
+ * Formats a data rate in a readable unit (B/s, KB/s or MB/s).
+ *
+ * @param bytesPerSecond The rate in bytes per second.
+ * @return The rate as text, such as "1.5 MB/s".
+ */
 fun formatRate(bytesPerSecond: Double): String = when {
     bytesPerSecond >= 1024.0 * 1024.0 ->
         String.format(Locale.US, "%.1f MB/s", bytesPerSecond / (1024.0 * 1024.0))
@@ -119,9 +175,15 @@ fun formatRate(bytesPerSecond: Double): String = when {
 
 // ---- Size tiers ----
 
-/** Rough size class so a widget can show more as the user stretches it. */
+/** Rough size classes, so a widget can show more detail as the user makes it bigger. */
 enum class WidgetTier { SMALL, MEDIUM, LARGE }
 
+/**
+ * Works out which size class a widget falls into.
+ *
+ * @param size The widget's size in dp.
+ * @return [WidgetTier.SMALL], [WidgetTier.MEDIUM] or [WidgetTier.LARGE].
+ */
 fun tierFor(size: DpSize): WidgetTier = when {
     size.height < 130.dp || size.width < 150.dp -> WidgetTier.SMALL
     size.height < 220.dp -> WidgetTier.MEDIUM
@@ -135,8 +197,14 @@ fun tierFor(size: DpSize): WidgetTier = when {
  * Canvas, so graphs are shown as images. Transparent background so the widget surface
  * (which follows day/night) shows through.
  *
- * [maxValue] fixes the top of the scale (100 for percent); null scales to the data.
- * [second] is an optional second line (network upload) drawn on the same scale.
+ * @param values The readings to plot, oldest first.
+ * @param color The colour of the main line and its fill.
+ * @param widthPx The bitmap width in pixels. Clamped to 40..480.
+ * @param heightPx The bitmap height in pixels. Clamped to 20..240.
+ * @param maxValue The top of the scale, such as 100 for percent. Null scales to the data.
+ * @param second An optional second line, such as network upload, drawn on the same scale.
+ * @param secondColor The colour of the second line.
+ * @return A transparent bitmap containing the graph.
  */
 fun renderGraph(
     values: List<Double>,
@@ -198,7 +266,19 @@ fun renderGraph(
     return bitmap
 }
 
-/** A graph sized in dp. Draws nothing visible (an empty box) until there are two readings. */
+/**
+ * Shows a line graph at a fixed size in dp. Until there are at least two readings,
+ * it shows a "Collecting…" label instead.
+ *
+ * @param values The readings to plot, oldest first.
+ * @param color The colour of the main line.
+ * @param width The width of the graph.
+ * @param height The height of the graph.
+ * @param maxValue The top of the scale, such as 100 for percent. Null scales to the data.
+ * @param second An optional second line drawn on the same scale.
+ * @param secondColor The colour of the second line.
+ * @param modifier Extra modifiers for the image.
+ */
 @Composable
 fun GraphImage(
     values: List<Double>,
@@ -231,7 +311,15 @@ fun GraphImage(
     )
 }
 
-/** Draws a ring gauge ([fraction] 0..1) on a transparent square bitmap. */
+/**
+ * Draws a ring gauge onto a transparent square bitmap.
+ *
+ * @param fraction How full the ring is, from 0 to 1. Values outside that range are clamped.
+ * @param color The colour of the filled part of the ring.
+ * @param sizePx The width and height of the bitmap in pixels. Clamped to 40..260.
+ * @param trackColor The colour of the empty part of the ring.
+ * @return A transparent square bitmap containing the ring.
+ */
 fun renderRing(fraction: Double, color: Color, sizePx: Int, trackColor: Color = Color(0x33888888)): Bitmap {
     val s = sizePx.coerceIn(40, 260)
     val bitmap = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
@@ -250,7 +338,14 @@ fun renderRing(fraction: Double, color: Color, sizePx: Int, trackColor: Color = 
     return bitmap
 }
 
-/** A ring gauge with [centerText] inside it. [diameter] is in dp. */
+/**
+ * Shows a ring gauge with a short text label in the middle.
+ *
+ * @param fraction How full the ring is, from 0 to 1.
+ * @param color The colour of the filled part of the ring.
+ * @param centerText The text shown in the middle of the ring.
+ * @param diameter The width and height of the gauge in dp.
+ */
 @Composable
 fun RingGauge(fraction: Double, color: Color, centerText: String, diameter: androidx.compose.ui.unit.Dp) {
     val density = LocalContext.current.resources.displayMetrics.density
@@ -269,7 +364,12 @@ fun RingGauge(fraction: Double, color: Color, centerText: String, diameter: andr
 
 // ---- Card scaffold and small pieces ----
 
-/** Rounded surface that opens the app when tapped. Every widget draws inside one. */
+/**
+ * Shows a rounded card that fills the widget and opens the app when tapped.
+ * Every widget draws its content inside one of these.
+ *
+ * @param content The widget content to draw inside the card, centred.
+ */
 @Composable
 fun WidgetCard(content: @Composable () -> Unit) {
     Box(
@@ -284,7 +384,14 @@ fun WidgetCard(content: @Composable () -> Unit) {
     }
 }
 
-/** Title on the left, big value on the right. */
+/**
+ * Shows a title on the left and a large value on the right.
+ *
+ * @param title The small label on the left.
+ * @param valueText The main value on the right.
+ * @param valueColor The colour of the value.
+ * @param valueSize The font size of the value, in sp.
+ */
 @Composable
 fun WidgetHeader(title: String, valueText: String, valueColor: ColorProvider = primaryText(), valueSize: Int = 22) {
     Row(
@@ -303,7 +410,12 @@ fun WidgetHeader(title: String, valueText: String, valueColor: ColorProvider = p
     }
 }
 
-/** "Label ........ value" line for the detail rows. */
+/**
+ * Shows one detail line with a label on the left and a value on the right.
+ *
+ * @param label The label on the left.
+ * @param value The value on the right.
+ */
 @Composable
 fun DetailRow(label: String, value: String) {
     Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Vertical.CenterVertically) {
@@ -321,7 +433,11 @@ fun DetailRow(label: String, value: String) {
     }
 }
 
-/** Centered message, used for "module is off" and "not available" states. */
+/**
+ * Shows a centred message, used for "module is off" and "not available" states.
+ *
+ * @param text The message to show.
+ */
 @Composable
 fun WidgetMessage(text: String) {
     Text(
@@ -334,9 +450,12 @@ fun WidgetMessage(text: String) {
 // ---- Base class for the per-module widgets ----
 
 /**
- * A widget for one module. Subclasses only draw [Content]; this class waits for the first
- * reading, keeps collecting, and shows a message when the module is turned off in Stats.
+ * A widget for one module. Subclasses only draw [Content]. This class waits for the first
+ * reading, keeps listening for new ones, and shows a message when the module is turned off in Stats.
  * Exact sizing lets the content react to however big the user makes the widget.
+ *
+ * @param moduleId The id of the module this widget shows, such as "cpu".
+ * @param displayName The module's name, used in the "Turn on ... in Stats" message.
  */
 abstract class ModuleWidget(
     private val moduleId: String,
@@ -345,10 +464,24 @@ abstract class ModuleWidget(
 
     override val sizeMode: SizeMode = SizeMode.Exact
 
-    /** Draws the widget for a module that currently has a state. [size] is the widget's size in dp. */
+    /**
+     * Draws the module's content inside the widget card. Called whenever the module is on and not
+     * reporting itself as unavailable.
+     *
+     * @param state The module's current state, including its latest value and history. Its sample
+     *   can still be null if no reading has arrived yet.
+     * @param size The widget's size in dp.
+     */
     @Composable
     abstract fun Content(state: ModuleUiState, size: DpSize)
 
+    /**
+     * Prepares the widget's content. Waits up to 4 seconds for the first reading, then keeps
+     * the widget updated as new readings arrive.
+     *
+     * @param context The Android context used to reach the sample pipeline.
+     * @param id The id of this widget instance.
+     */
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val hub = SampleHub.get(context)
         // Wait briefly for the first real readings so the first draw is not empty.

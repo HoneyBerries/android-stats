@@ -14,6 +14,13 @@ import androidx.compose.ui.graphics.Color
 import net.honeyberries.stats.settings.Palette
 import androidx.compose.ui.platform.LocalContext
 
+/**
+ * Builds a Material colour scheme from a palette, in light or dark mode.
+ *
+ * @param palette the palette to build the scheme from.
+ * @param dark true for the dark scheme, false for the light one.
+ * @return the colour scheme for that palette and mode.
+ */
 private fun colorSchemeFor(palette: Palette, dark: Boolean): ColorScheme {
     val c = paletteColors(palette)
     return if (dark) {
@@ -48,6 +55,14 @@ private fun colorSchemeFor(palette: Palette, dark: Boolean): ColorScheme {
     }
 }
 
+/**
+ * Wraps the app content in the app's Material theme. On Android 12 and newer,
+ * the Wallpaper palette uses the device's dynamic colours.
+ *
+ * @param darkTheme true to use the dark colour scheme. Defaults to the system setting.
+ * @param palette the colour palette the user chose.
+ * @param content the app content to draw inside the theme.
+ */
 @Composable
 fun StatsTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),

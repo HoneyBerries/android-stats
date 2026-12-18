@@ -29,7 +29,12 @@ val StorageAccent = Color(0xFFFF9800)  // orange
 val BatteryAccent = Color(0xFFCDDC39)  // lime
 val NetworkAccent = Color(0xFF9C27B0)  // purple
 
-/** The accent colour of a module. */
+/**
+ * Returns the accent colour for a module.
+ *
+ * @param moduleId the module id, such as "cpu" or "ram".
+ * @return the module's accent colour, or the CPU blue if the id is unknown.
+ */
 fun accentColor(moduleId: String): Color = when (moduleId) {
     "cpu" -> CpuAccent
     "ram" -> MemoryAccent
@@ -39,7 +44,12 @@ fun accentColor(moduleId: String): Color = when (moduleId) {
     else -> CpuAccent
 }
 
-/** The icon shown for a module on its card, tab and settings row. */
+/**
+ * Returns the icon for a module, used on its card, tab and settings row.
+ *
+ * @param moduleId the module id, such as "cpu" or "battery".
+ * @return the module's icon, or a home icon if the id is unknown.
+ */
 fun moduleIcon(moduleId: String): ImageVector = when (moduleId) {
     "cpu" -> Icons.Filled.Memory
     "ram" -> Icons.Filled.DeveloperBoard
@@ -49,7 +59,13 @@ fun moduleIcon(moduleId: String): ImageVector = when (moduleId) {
     else -> Icons.Filled.Home
 }
 
-/** Icon for one row of a detail page, looked up from its details key. Null means no icon. */
+/**
+ * Returns the icon for one row on a detail page, based on its details key.
+ * Per-core CPU keys such as "cpu3" get the CPU icon.
+ *
+ * @param key the details key of the row, such as "temperature" or "upload".
+ * @return the matching icon, or null when the row has no icon.
+ */
 fun iconForDetail(key: String): ImageVector? = when {
     key == "temperature" -> Icons.Filled.Thermostat
     key == "voltage" -> Icons.Filled.Bolt
@@ -60,11 +76,16 @@ fun iconForDetail(key: String): ImageVector? = when {
 }
 
 /**
- * Colour that says how good or bad a reading is.
- * - Network: always the module accent (no good or bad range).
- * - Battery: red at 20% or below, orange up to 40%, green above; charging is always green.
+ * Returns a colour that shows how good or bad a reading is.
+ * - Network: always the module accent, since it has no good or bad range.
+ * - Battery: red at 20% or below, orange up to 40%, green above. Charging is always green.
  * - Percent modules (CPU, RAM, storage): green below 50, amber around 75, orange around 90,
- *   red above 90. Values between the stops blend smoothly.
+ *   red above 90. Values between these points blend smoothly.
+ *
+ * @param moduleId the module id, such as "battery" or "cpu".
+ * @param value the current reading, or null when there is none (shown in grey).
+ * @param charging true when the battery is charging. Only used for battery.
+ * @return the colour for this reading.
  */
 fun severityColor(moduleId: String, value: Double?, charging: Boolean = false): Color {
     if (moduleId == "network") return accentColor(moduleId)
@@ -86,7 +107,12 @@ fun severityColor(moduleId: String, value: Double?, charging: Boolean = false): 
     }
 }
 
-/** Colours for the sweep gradient on ring and tachometer arcs. */
+/**
+ * Returns the colours for the sweep gradient on ring and tachometer arcs.
+ *
+ * @param moduleId the module id, such as "battery" or "network".
+ * @return the gradient colours, in order around the arc.
+ */
 fun gaugeGradient(moduleId: String): List<Color> = when (moduleId) {
     "battery" -> listOf(BadRed, WarnOrange, GoodGreen)
     "network" -> listOf(accentColor(moduleId), accentColor(moduleId))

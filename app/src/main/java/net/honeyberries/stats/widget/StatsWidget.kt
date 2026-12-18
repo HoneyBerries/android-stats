@@ -43,6 +43,13 @@ class StatsWidget : GlanceAppWidget() {
 
     override val sizeMode: SizeMode = SizeMode.Exact
 
+    /**
+     * Prepares the summary card. Waits up to 4 seconds for the first readings, then keeps
+     * the card updated as new readings arrive.
+     *
+     * @param context The Android context used to reach the sample pipeline.
+     * @param id The id of this widget instance.
+     */
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         // Wait briefly for the first real readings; fall back to an empty list.
         val snapshot: List<ModuleUiState> = withTimeoutOrNull(4000) {
@@ -62,7 +69,12 @@ class StatsWidget : GlanceAppWidget() {
     }
 }
 
-/** Pushes fresh module states to every placed widget. Throttling is the caller's job. */
+/**
+ * Asks every placed widget, of every kind, to redraw with the latest readings.
+ * The caller is responsible for not calling this too often.
+ *
+ * @param context The Android context used to find the placed widgets.
+ */
 suspend fun updateStatsWidgets(context: Context) {
     StatsWidget().updateAll(context)
     CpuWidget().updateAll(context)
@@ -72,6 +84,13 @@ suspend fun updateStatsWidgets(context: Context) {
     BatteryWidget().updateAll(context)
 }
 
+/**
+ * Shows up to five modules as rows, each with a label and value. Rows get a small graph
+ * when the widget is tall enough (see [ModuleRow]).
+ *
+ * @param states The module states to show, in display order. Only the first five are used.
+ * @param size The widget's size in dp.
+ */
 @Composable
 private fun SummaryContent(states: List<ModuleUiState>, size: DpSize) {
     val shown = states.take(5)
@@ -86,6 +105,15 @@ private fun SummaryContent(states: List<ModuleUiState>, size: DpSize) {
     }
 }
 
+/**
+ * Shows one module in the summary: its label and value, with a small graph (CPU, memory,
+ * network) when there is room, otherwise a progress bar (never for network).
+ *
+ * @param state The module's current state.
+ * @param width The width available for the row, in dp.
+ * @param roomy True if there is enough height for a graph.
+ * @param rowHeight The height available for the row, in dp.
+ */
 @Composable
 private fun ModuleRow(state: ModuleUiState, width: androidx.compose.ui.unit.Dp, roomy: Boolean, rowHeight: androidx.compose.ui.unit.Dp) {
     val value: Double? = state.sample?.value
@@ -135,6 +163,12 @@ private fun ModuleRow(state: ModuleUiState, width: androidx.compose.ui.unit.Dp, 
     }
 }
 
+/**
+ * Returns the short name shown for a module in the summary.
+ *
+ * @param state The module's state.
+ * @return A display label such as "CPU" or "Memory". Unknown modules use their own title.
+ */
 private fun labelFor(state: ModuleUiState): String = when (state.id) {
     "cpu" -> "CPU"
     "ram" -> "Memory"

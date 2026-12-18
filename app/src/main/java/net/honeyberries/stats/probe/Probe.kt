@@ -16,7 +16,12 @@ data class ProbeResult(
     val detail: String   // first 200 chars of content, or the error message
 )
 
-/** Tries to read one file and turns the outcome into a ProbeResult. */
+/**
+ * Tries to read one file and records whether it worked, along with its contents or the error.
+ *
+ * @param path the file to read, such as a /proc or /sys path.
+ * @return the outcome as a [ProbeResult].
+ */
 private fun readFile(path: String): ProbeResult = try {
     // File.readText on /proc and /sys files works (they report size 0, but readText reads the stream).
     val text = File(path).readText().trim()
@@ -26,14 +31,26 @@ private fun readFile(path: String): ProbeResult = try {
     ProbeResult(path, false, e.message ?: e.javaClass.simpleName)
 }
 
-/** Runs an API call and records either its value or the exception. */
+/**
+ * Runs one API call and records either its value or the error it threw.
+ *
+ * @param name the label to show for this check.
+ * @param block the code that makes the call and returns its value as text.
+ * @return the outcome as a [ProbeResult].
+ */
 private fun api(name: String, block: () -> String): ProbeResult = try {
     ProbeResult(name, true, block().take(200))
 } catch (e: Exception) {
     ProbeResult(name, false, "${e.javaClass.simpleName}: ${e.message}")
 }
 
-/** Runs every probe. Call this off the main thread (it does file I/O). */
+/**
+ * Checks every sensor and API this app might use, and reports which ones a normal app can read.
+ * Call this off the main thread, because it does file reads.
+ *
+ * @param context used to reach system services such as the battery and power managers.
+ * @return one [ProbeResult] per check, in the order they were run.
+ */
 fun runProbe(context: Context): List<ProbeResult> {
     val results = mutableListOf<ProbeResult>()
 

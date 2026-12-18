@@ -40,7 +40,12 @@ import kotlinx.coroutines.withContext
 import net.honeyberries.stats.ui.BadRed
 import net.honeyberries.stats.ui.GoodGreen
 
-/** "Device support" page: shows which sensors this phone allows a normal app to read. */
+/**
+ * The "Device support" page. It shows the phone model and Android version, then each sensor
+ * check as OK or FAIL. Buttons re-run the checks or copy the report to the clipboard.
+ *
+ * @param onBack called when the back arrow in the app bar is tapped.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProbeScreen(onBack: () -> Unit) {

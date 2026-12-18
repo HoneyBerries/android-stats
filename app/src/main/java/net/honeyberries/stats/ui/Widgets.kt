@@ -46,11 +46,23 @@ import kotlin.math.sin
 import net.honeyberries.stats.core.Sample
 import net.honeyberries.stats.settings.DisplayStyle
 
-/** 12.3 for small numbers, 123 for big ones. */
+/**
+ * Formats a plain number without a unit.
+ * Values of 100 or more show no decimals ("123"); smaller values show one ("12.3").
+ *
+ * @param v the number to format.
+ * @return the number as text.
+ */
 fun formatValue(v: Double): String =
     if (abs(v) >= 100) String.format(Locale.US, "%.0f", v) else String.format(Locale.US, "%.1f", v)
 
-/** Byte rate with automatic unit: "0 B/s", "512 B/s", "12.3 KB/s", "4.5 MB/s". */
+/**
+ * Formats a data rate, picking the unit that fits best.
+ * Examples: "0 B/s", "512 B/s", "12.3 KB/s", "4.5 MB/s".
+ *
+ * @param bytesPerSec the rate in bytes per second.
+ * @return the rate as text with its unit.
+ */
 fun formatRate(bytesPerSec: Double): String {
     val b = abs(bytesPerSec)
     return when {
@@ -63,9 +75,14 @@ fun formatRate(bytesPerSec: Double): String {
 }
 
 /**
- * The one formatter used for every value + unit on screen.
- * "B/s" scales to KB/s / MB/s, "%" shows at most one decimal ("43%", "7.5%"),
- * and zero is always shown as "0" (never "0.0 B/s").
+ * Formats a value together with its unit. This is the one formatter used for
+ * every value on screen.
+ * "B/s" scales to KB/s or MB/s, "%" shows at most one decimal ("43%", "7.5%"),
+ * and zero never gets a stray decimal ("0 B/s", not "0.0 B/s").
+ *
+ * @param v the value to format.
+ * @param unit the unit label, such as "%", "B/s" or "°C". An empty string means no unit.
+ * @return the value and unit as text.
  */
 fun formatWithUnit(v: Double, unit: String): String = when (unit) {
     "B/s" -> formatRate(v)
@@ -79,7 +96,13 @@ fun formatWithUnit(v: Double, unit: String): String = when (unit) {
     }
 }
 
-/** 0..1 fill for gauges. Percent values use 0..100; others scale against the recent maximum. */
+/**
+ * Works out how full a gauge should be for the current reading.
+ * Percent values are measured against 100; other values are measured against
+ * the highest value in the recent history.
+ *
+ * @return a fill level from 0 (empty) to 1 (full).
+ */
 fun ModuleUiState.fraction(): Float {
     val s = sample ?: return 0f
     val v = s.value ?: return 0f
@@ -87,14 +110,25 @@ fun ModuleUiState.fraction(): Float {
     return if (max > 0) (v / max).coerceIn(0.0, 1.0).toFloat() else 0f
 }
 
-/** Severity colour for this module's current reading. */
+/**
+ * Picks the colour that shows how good or bad the current reading is.
+ * Battery takes its charging state into account.
+ *
+ * @return the severity colour for this module's latest value.
+ */
 fun ModuleUiState.severity(): Color {
     val s = sample
     val charging = s?.details?.get("charging") == "true"
     return severityColor(id, s?.value, charging)
 }
 
-/** Small tinted circle holding a module (or detail) icon. */
+/**
+ * Draws a rounded, softly tinted square holding an icon. Used for module and detail icons.
+ *
+ * @param icon the icon to show inside the bubble.
+ * @param tint the colour of the icon, also used to tint the background.
+ * @param size the width and height of the bubble.
+ */
 @Composable
 fun ModuleIconBubble(icon: ImageVector, tint: Color, size: Dp = 36.dp) {
     Box(
@@ -106,15 +140,25 @@ fun ModuleIconBubble(icon: ImageVector, tint: Color, size: Dp = 36.dp) {
     }
 }
 
-/** Filled dot used as a status light on card headers. */
+/**
+ * Draws a small filled dot, used as a status light on card headers.
+ *
+ * @param color the colour of the dot.
+ * @param modifier optional modifier applied to the dot.
+ */
 @Composable
 fun StatusDot(color: Color, modifier: Modifier = Modifier) {
     Box(modifier.size(10.dp).clip(CircleShape).background(color))
 }
 
 /**
- * Rounded card used for every module card, detail section and settings row.
- * Pass [accent] to tint it: a soft diagonal gradient of that colour plus a faint border.
+ * Draws the rounded card used for module cards, detail sections and settings rows.
+ * Pass [accent] to tint it with a soft diagonal gradient and a faint border.
+ *
+ * @param modifier optional modifier applied to the card.
+ * @param accent optional colour that tints the card. Null gives a plain card.
+ * @param onClick optional action run when the card is tapped. Null makes it non-clickable.
+ * @param content the content drawn inside the card, with padding already applied.
  */
 @Composable
 fun StatCard(
@@ -137,7 +181,12 @@ fun StatCard(
     ) { content() }
 }
 
-/** Shown when a module has no value on this device. */
+/**
+ * Draws a "Not available on this device" message with an info icon.
+ * Shows the reason from the sample's status detail when there is one.
+ *
+ * @param sample the sample whose status detail explains why the value is missing.
+ */
 @Composable
 fun Unavailable(sample: Sample) {
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
@@ -161,8 +210,15 @@ fun Unavailable(sample: Sample) {
 }
 
 /**
- * Draws one module's current value in the chosen style.
- * [compact] = small version for the Overview cards; false = big version for detail pages.
+ * Draws a module's current value in the style the user picked (text, bar, line chart,
+ * ring, tachometer or speed arrow). Shows a waiting message or an unavailable notice
+ * when there is no value.
+ *
+ * @param state the module's current state, including its latest sample and history.
+ * @param style the display style to draw the value with.
+ * @param compact true for the small version on Overview cards, false for the large
+ * version on detail pages.
+ * @param modifier optional modifier applied to the value.
  */
 @Composable
 fun StyledValue(state: ModuleUiState, style: DisplayStyle, compact: Boolean, modifier: Modifier = Modifier) {
@@ -229,7 +285,13 @@ fun StyledValue(state: ModuleUiState, style: DisplayStyle, compact: Boolean, mod
     }
 }
 
-/** Horizontal bar drawn on a Canvas. [fraction] is 0..1. */
+/**
+ * Draws a horizontal progress bar with rounded ends.
+ *
+ * @param fraction how full the bar is, from 0 to 1.
+ * @param color the colour of the filled part.
+ * @param modifier optional modifier applied to the bar. Set its height here.
+ */
 @Composable
 fun BarGauge(fraction: Float, color: Color, modifier: Modifier = Modifier) {
     val track = MaterialTheme.colorScheme.surfaceVariant
@@ -245,7 +307,14 @@ fun BarGauge(fraction: Float, color: Color, modifier: Modifier = Modifier) {
     }
 }
 
-/** Full-circle ring gauge with a green-amber-red sweep gradient. */
+/**
+ * Draws a full circle that fills clockwise from the top, with a colour gradient
+ * (green to red for most modules; see [gaugeGradient]).
+ *
+ * @param fraction how much of the circle is filled, from 0 to 1.
+ * @param moduleId the module id, which picks the gradient colours.
+ * @param modifier optional modifier applied to the ring. Set its size here.
+ */
 @Composable
 fun RingGauge(fraction: Float, moduleId: String, modifier: Modifier = Modifier) {
     val track = MaterialTheme.colorScheme.surfaceVariant
@@ -268,7 +337,14 @@ fun RingGauge(fraction: Float, moduleId: String, modifier: Modifier = Modifier) 
     }
 }
 
-/** Semicircle gauge with a needle. Draw it in a box about twice as wide as it is tall. */
+/**
+ * Draws a speedometer-style half circle with a needle pointing at the value.
+ * Give it a box about twice as wide as it is tall.
+ *
+ * @param fraction how far the needle and arc have moved, from 0 to 1.
+ * @param moduleId the module id, which picks the gradient colours.
+ * @param modifier optional modifier applied to the gauge. Set its size here.
+ */
 @Composable
 fun Tachometer(fraction: Float, moduleId: String, modifier: Modifier = Modifier) {
     val track = MaterialTheme.colorScheme.surfaceVariant
@@ -301,12 +377,16 @@ fun Tachometer(fraction: Float, moduleId: String, modifier: Modifier = Modifier)
 }
 
 /**
- * Line chart of [values] (oldest first) with a gradient fill under the stroke.
- * Percent charts use a fixed 0..100 scale (labels "100%" top, "0%" bottom).
- * Byte-rate charts ("B/s") use 0..max(history max, 1 KB/s) (top label auto-formatted, bottom "0").
- * Other units scale to the history maximum and show min and max labels.
- * A constant history in those other units is drawn as a flat line in the middle.
- * [showAxisLabels] = false hides the labels (used on the small Overview cards).
+ * Draws a line chart of recent values with a gradient fill under the line.
+ * Percent charts use a fixed 0 to 100 scale. Byte-rate charts scale to at least 1 KB/s.
+ * Other units scale to the highest value, and a constant history is drawn flat in the middle.
+ *
+ * @param values the recent values, oldest first.
+ * @param unit the unit of the values, such as "%" or "B/s". It picks the scale and labels.
+ * @param color the colour of the line.
+ * @param modifier optional modifier applied to the chart. Set its height here.
+ * @param showAxisLabels true to show the top and bottom labels, false to hide them
+ * (used on the small Overview cards).
  */
 @Composable
 fun LineChart(

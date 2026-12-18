@@ -15,11 +15,18 @@ import net.honeyberries.stats.ui.ModuleUiState
 import kotlin.math.roundToInt
 
 /**
- * Memory widget: used-memory percent as a big number, a history graph, and detail rows
- * (used, available, low-memory flag). Detail rows appear as the widget gets bigger.
+ * Home screen widget for memory. Shows the used percentage as a big number and a
+ * history graph. Used, available and low-memory details appear as the widget grows.
  */
 class RamWidget : ModuleWidget(moduleId = "ram", displayName = "Memory") {
 
+    /**
+     * Draws the memory widget contents: the header with the used percentage, the
+     * history graph, and the detail rows that fit the current size.
+     *
+     * @param state The latest sample and history for the memory module.
+     * @param size The current size of the widget, used to pick the layout tier.
+     */
     @Composable
     override fun Content(state: ModuleUiState, size: DpSize) {
         val value = state.sample?.value
@@ -76,6 +83,10 @@ class RamWidget : ModuleWidget(moduleId = "ram", displayName = "Memory") {
     }
 }
 
+/**
+ * Receiver that Android calls to add, update and remove memory widgets on the home screen.
+ */
 class RamWidgetReceiver : GlanceAppWidgetReceiver() {
+    /** The widget instance this receiver manages. */
     override val glanceAppWidget: GlanceAppWidget = RamWidget()
 }

@@ -18,7 +18,12 @@ import kotlinx.coroutines.flow.flowOn
 import java.util.Calendar
 import java.util.Locale
 
-/** True if the user has granted "Usage access", which NetworkStatsManager needs. */
+/**
+ * Checks whether the user has granted "Usage access", which the network history queries need.
+ *
+ * @param context Any Android context, used to reach the system services.
+ * @return `true` if usage access is granted, `false` otherwise.
+ */
 fun hasUsageAccess(context: Context): Boolean {
     val ops = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
     return ops.unsafeCheckOpNoThrow(
@@ -26,11 +31,23 @@ fun hasUsageAccess(context: Context): Boolean {
     ) == AppOpsManager.MODE_ALLOWED
 }
 
-/** Reports download speed (value) and upload speed (details) in bytes per second. */
+/**
+ * Reports network speed in bytes per second: download as the main value, upload in the details
+ * and in [Sample.extras] under "upload" so widgets can graph it.
+ *
+ * @property context Application context, used for the network statistics services.
+ */
 class NetworkModule(private val context: Context) : StatModule {
     override val id = "network"
     override val title = "Network"
 
+    /**
+     * Emits a network speed sample every [intervalMs] milliseconds while collected.
+     *
+     * @param intervalMs Time between samples, in milliseconds.
+     * @return A flow of samples. The value is null on the first sample (no earlier reading to
+     *   compare against) and when the device does not support traffic counters.
+     */
     override fun samples(intervalMs: Long): Flow<Sample> = flow {
         var lastRx = TrafficStats.getTotalRxBytes()
         var lastTx = TrafficStats.getTotalTxBytes()
@@ -77,7 +94,14 @@ class NetworkModule(private val context: Context) : StatModule {
         }
     }.flowOn(Dispatchers.IO)
 
-    /** Data moved since boot, over every interface (Wi-Fi, mobile, tethering...). */
+    /**
+     * Builds the "since boot" totals shown in the details, summed over every interface
+     * (Wi-Fi, mobile, tethering and so on).
+     *
+     * @param rx Total bytes received since boot.
+     * @param tx Total bytes sent since boot.
+     * @return Formatted download and upload totals, keyed by label.
+     */
     private fun totals(rx: Long, tx: Long): Map<String, String> = linkedMapOf(
         "Downloaded (since boot)" to formatBytes(rx),
         "Uploaded (since boot)" to formatBytes(tx),
@@ -86,6 +110,8 @@ class NetworkModule(private val context: Context) : StatModule {
     /**
      * Today's Wi-Fi and mobile data from NetworkStatsManager (real per-transport counters).
      * Empty when usage access has not been granted; the detail page then shows a grant button.
+     *
+     * @return Formatted "today" totals for Wi-Fi and mobile, or an empty map if unavailable.
      */
     @SuppressLint("MissingPermission")
     @Suppress("DEPRECATION") // The networkType overload is the only one that works on API 30.
@@ -111,7 +137,12 @@ class NetworkModule(private val context: Context) : StatModule {
         }
     }
 
-    /** Auto-scaled size: "512 B", "38.4 KB", "2.1 MB" or "1.3 GB". */
+    /**
+     * Formats a byte count with the largest sensible unit, e.g. "512 B", "38.4 KB", "2.1 MB" or "1.25 GB".
+     *
+     * @param bytes The size in bytes.
+     * @return The human-readable size.
+     */
     private fun formatBytes(bytes: Long): String = when {
         bytes < 1024L -> "$bytes B"
         bytes < 1024L * 1024 -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
@@ -119,7 +150,12 @@ class NetworkModule(private val context: Context) : StatModule {
         else -> String.format(Locale.US, "%.2f GB", bytes / (1024.0 * 1024 * 1024))
     }
 
-    /** Auto-scaled rate: "512 B/s", "38.4 KB/s" or "2.1 MB/s". */
+    /**
+     * Formats a transfer speed with the largest sensible unit, e.g. "512 B/s", "38.4 KB/s" or "2.1 MB/s".
+     *
+     * @param bytesPerSec The speed in bytes per second.
+     * @return The human-readable speed.
+     */
     private fun formatRate(bytesPerSec: Double): String = when {
         bytesPerSec < 1024.0 -> String.format(Locale.US, "%.0f B/s", bytesPerSec)
         bytesPerSec < 1024.0 * 1024.0 -> String.format(Locale.US, "%.1f KB/s", bytesPerSec / 1024.0)

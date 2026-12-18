@@ -15,12 +15,20 @@ import net.honeyberries.stats.ui.ModuleUiState
 import kotlin.math.roundToInt
 
 /**
- * CPU widget: clock position as a big percent, a history graph, and per-cluster clocks.
- * This file is the pattern for the other per-module widgets: extend [ModuleWidget],
+ * Home screen widget for the CPU. Shows the clock position as a big percentage,
+ * a history graph, and per-cluster clock speeds when there is room.
+ * This file is the template for the other module widgets: extend [ModuleWidget],
  * draw [Content], and size things from [tierFor].
  */
 class CpuWidget : ModuleWidget(moduleId = "cpu", displayName = "CPU") {
 
+    /**
+     * Draws the CPU widget contents: the header with the percentage, the history graph,
+     * and as many detail rows (cluster and core clocks) as the widget size allows.
+     *
+     * @param state The latest sample and history for the CPU module.
+     * @param size The current size of the widget, used to pick the layout tier.
+     */
     @Composable
     override fun Content(state: ModuleUiState, size: DpSize) {
         val value = state.sample?.value
@@ -72,6 +80,10 @@ class CpuWidget : ModuleWidget(moduleId = "cpu", displayName = "CPU") {
     }
 }
 
+/**
+ * Receiver that Android calls to add, update and remove CPU widgets on the home screen.
+ */
 class CpuWidgetReceiver : GlanceAppWidgetReceiver() {
+    /** The widget instance this receiver manages. */
     override val glanceAppWidget: GlanceAppWidget = CpuWidget()
 }

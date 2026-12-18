@@ -23,14 +23,21 @@ import net.honeyberries.stats.ui.ModuleUiState
 import kotlin.math.roundToInt
 
 /**
- * Storage widget: a ring gauge showing how full the disk is. Storage barely changes,
- * so there is no history graph. Layout depends on the size tier from [tierFor]:
- * - SMALL: the ring alone, centred.
- * - MEDIUM: the ring on the left, title and free/total space on the right.
- * - LARGE: same as MEDIUM, plus used and free percentages.
+ * Home screen widget for storage. Shows a ring gauge of how full the disk is.
+ * There is no history graph, because storage changes slowly. The layout depends on the size:
+ * - Small: just the ring, centred.
+ * - Medium: the ring on the left, with the title and free and total space on the right.
+ * - Large: the same as medium, plus the used and free percentages.
  */
 class StorageWidget : ModuleWidget(moduleId = "storage", displayName = "Storage") {
 
+    /**
+     * Draws the storage widget contents: a ring gauge of used space, with the free and
+     * total space beside it when the widget is big enough.
+     *
+     * @param state The latest sample for the storage module.
+     * @param size The current size of the widget, used to pick the layout tier.
+     */
     @Composable
     override fun Content(state: ModuleUiState, size: DpSize) {
         // value is the used-space percent (0..100), or null when storage cannot be read.
@@ -94,6 +101,10 @@ class StorageWidget : ModuleWidget(moduleId = "storage", displayName = "Storage"
     }
 }
 
+/**
+ * Receiver that Android calls to add, update and remove storage widgets on the home screen.
+ */
 class StorageWidgetReceiver : GlanceAppWidgetReceiver() {
+    /** The widget instance this receiver manages. */
     override val glanceAppWidget: GlanceAppWidget = StorageWidget()
 }

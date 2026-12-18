@@ -32,7 +32,13 @@ import net.honeyberries.stats.modules.hasUsageAccess
 import net.honeyberries.stats.settings.DisplayStyle
 import net.honeyberries.stats.settings.moduleTitle
 
-/** Overview tab: one summary card per enabled module. Tap a card to open its page. */
+/**
+ * Overview tab: shows one summary card for each enabled module.
+ * Tapping a card opens that module's detail page.
+ *
+ * @param states The current state of every enabled module, in display order.
+ * @param onOpen Called with the module id when its card is tapped.
+ */
 @Composable
 fun OverviewScreen(states: List<ModuleUiState>, onOpen: (String) -> Unit) {
     Column(
@@ -64,7 +70,12 @@ fun OverviewScreen(states: List<ModuleUiState>, onOpen: (String) -> Unit) {
     }
 }
 
-/** Compact card on the Overview: icon, name, status dot, then the value. */
+/**
+ * Compact card on the Overview. Shows the module's icon, name, a status dot and its current value.
+ *
+ * @param state The module's current state to display.
+ * @param onClick Called when the card is tapped.
+ */
 @Composable
 private fun ModuleCard(state: ModuleUiState, onClick: () -> Unit) {
     StatCard(accent = accentColor(state.id), onClick = onClick) {
@@ -92,7 +103,12 @@ private fun ModuleCard(state: ModuleUiState, onClick: () -> Unit) {
     }
 }
 
-/** Full page for one module: big value in the chosen style, history chart, all details. */
+/**
+ * Full detail page for one module. Shows the large value in the chosen style,
+ * a history chart, summary statistics and every detail row.
+ *
+ * @param state The module's state, or `null` while it is still loading (shows a loading message).
+ */
 @Composable
 fun ModuleDetailScreen(state: ModuleUiState?) {
     Column(
@@ -189,7 +205,15 @@ fun ModuleDetailScreen(state: ModuleUiState?) {
     }
 }
 
-/** Average, minimum and maximum rows for one series, e.g. "Download average". */
+/**
+ * Shows the average, minimum and maximum of one series as three rows,
+ * for example "Download average".
+ *
+ * @param prefix Text placed before the row name, such as "Download " or "Upload ". Use an empty string for none.
+ * @param values The recent history values to summarise.
+ * @param unit The unit of the values, such as "%" or "B/s" (byte rates are scaled automatically).
+ * @param accent The colour used for the values.
+ */
 @Composable
 private fun StatsRows(prefix: String, values: List<Double>, unit: String, accent: androidx.compose.ui.graphics.Color) {
     listOf(
@@ -213,7 +237,14 @@ private fun StatsRows(prefix: String, values: List<Double>, unit: String, accent
     }
 }
 
-/** Asks for Usage access. Hidden once granted (sampleTime changes with each sample, which re-runs this check). */
+/**
+ * Card that asks the user to grant Usage access, which is needed for the
+ * Wi-Fi and mobile data totals. The card is hidden once access is granted.
+ *
+ * @param accent The colour used for the card heading.
+ * @param sampleTime The timestamp of the latest sample. It is not used directly; it changes with each
+ * sample so the permission check runs again.
+ */
 @Composable
 private fun UsageAccessCard(accent: androidx.compose.ui.graphics.Color, @Suppress("UNUSED_PARAMETER") sampleTime: Long?) {
     val context = LocalContext.current

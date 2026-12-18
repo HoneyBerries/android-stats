@@ -11,11 +11,17 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import java.util.Locale
 
-/** Reports how full the internal (data) storage is, as a percentage. */
+/** Reports how full the internal (data) storage is, as a percentage of total space. */
 class StorageModule : StatModule {
     override val id = "storage"
     override val title = "Storage"
 
+    /**
+     * Emits a storage usage sample every [intervalMs] milliseconds while collected.
+     *
+     * @param intervalMs Time between samples, in milliseconds.
+     * @return A flow of samples with used percentage and free/total space details.
+     */
     override fun samples(intervalMs: Long): Flow<Sample> = flow {
         val gb = 1024.0 * 1024.0 * 1024.0
         while (true) {
@@ -38,7 +44,12 @@ class StorageModule : StatModule {
         }
     }.flowOn(Dispatchers.IO)
 
-    /** "56.2 GB" for small sizes, "128 GB" for sizes of 100 GB and up. */
+    /**
+     * Formats a size in gigabytes: one decimal for small sizes, whole numbers from 100 GB up.
+     *
+     * @param gb The size in gigabytes.
+     * @return The size as text, e.g. "56.2 GB" or "128 GB".
+     */
     private fun formatGb(gb: Double): String =
         if (gb >= 100.0) String.format(Locale.US, "%.0f GB", gb)
         else String.format(Locale.US, "%.1f GB", gb)

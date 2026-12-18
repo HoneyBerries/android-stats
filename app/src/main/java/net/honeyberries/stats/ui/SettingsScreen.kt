@@ -60,7 +60,11 @@ import net.honeyberries.stats.settings.SettingsRepository
 import net.honeyberries.stats.settings.ThemeMode
 import net.honeyberries.stats.settings.moduleTitle
 
-/** Small coloured heading above each group of settings. */
+/**
+ * Small coloured heading shown above each group of settings. The text is shown in capitals.
+ *
+ * @param text The heading text.
+ */
 @Composable
 private fun SectionLabel(text: String) {
     Text(
@@ -72,23 +76,44 @@ private fun SectionLabel(text: String) {
     )
 }
 
-/** Settings page. The app bar (title and back arrow) is drawn by MainActivity. */
+/**
+ * Settings page. Lets the user reorder and enable modules, pick display styles,
+ * turn the live notification on, add home-screen widgets, and change the update
+ * interval, colour palette and theme. The app bar is drawn by MainActivity.
+ *
+ * @param settings The current app settings to display.
+ * @param repo The repository used to save each change.
+ * @param onOpenProbe Called when the user opens the Device support page.
+ */
 @Composable
 fun SettingsScreen(settings: AppSettings, repo: SettingsRepository, onOpenProbe: () -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
-    // Turning the notification on starts the foreground service; off stops it.
+    /**
+     * Saves the notification setting and starts or stops the live notification service to match.
+     *
+     * @param on `true` to turn the notification on, `false` to turn it off.
+     */
     fun setNotification(on: Boolean) {
         scope.launch { repo.setNotificationEnabled(on) }
         if (on) StatsService.start(context) else StatsService.stop(context)
     }
-    // Android 13+ needs the user's OK before any notification can show.
+    /**
+     * Asks for notification permission (required on Android 13 and newer) and then
+     * applies the notification setting based on the user's answer.
+     */
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         setNotification(granted)
     }
 
-    // Swap a module with its neighbour in the saved order (direction -1 = up, +1 = down).
+    /**
+     * Moves a module up or down by swapping it with its neighbour in the saved order.
+     * Does nothing if the module is already at the edge of the list.
+     *
+     * @param index The current position of the module in the order list.
+     * @param direction `-1` to move the module up, `+1` to move it down.
+     */
     fun move(index: Int, direction: Int) {
         val target = index + direction
         if (target !in settings.order.indices) return
@@ -178,7 +203,7 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository, onOpenProbe:
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            // Label, short description and receiver for each widget we ship.
+            // Each entry is (label, short description, widget receiver class) for a widget we ship.
             val widgetChoices = listOf(
                 Triple("Summary", "All your enabled stats in one widget", StatsWidgetReceiver::class.java),
                 Triple("CPU", "Clock position with history graph", CpuWidgetReceiver::class.java),

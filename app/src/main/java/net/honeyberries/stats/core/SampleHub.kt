@@ -30,13 +30,20 @@ private const val HISTORY_SIZE = 60
  */
 private val savedStates = java.util.concurrent.ConcurrentHashMap<String, ModuleUiState>()
 
-/** Which modules to run and how often. Changing a style must NOT restart sampling. */
+/**
+ * Which modules to run and how often. Changing a style must NOT restart sampling.
+ *
+ * @property ids Module ids to run, in display order.
+ * @property intervalMs Time between samples, in milliseconds.
+ */
 private data class RunConfig(val ids: List<String>, val intervalMs: Long)
 
 /**
  * One app-wide sampling pipeline. The dashboard, the notification service and the
  * home-screen widget all collect [states], so the sensor files are polled only once.
  * Sampling runs only while at least one collector is active.
+ *
+ * Use [get] to obtain the shared instance rather than creating one.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SampleHub private constructor(context: Context) {
@@ -47,6 +54,14 @@ class SampleHub private constructor(context: Context) {
     private val repo = SettingsRepository(context.applicationContext)
     private val modules = allModules(context.applicationContext)
 
+    /**
+     * Builds the combined state stream for the chosen modules. Each module's samples are folded
+     * into its UI state, which keeps a short history of values.
+     *
+     * @param config Which modules to run and the sampling interval.
+     * @return A flow emitting the states of all chosen modules whenever any of them changes.
+     *   Emits an empty list when no modules are chosen.
+     */
     private fun sampleStates(config: RunConfig): Flow<List<ModuleUiState>> {
         val chosen = config.ids.mapNotNull { id -> modules.firstOrNull { it.id == id } }
         if (chosen.isEmpty()) return flowOf(emptyList())
@@ -86,6 +101,13 @@ class SampleHub private constructor(context: Context) {
         // Safe: SampleHub holds only the application context, never an Activity.
         @SuppressLint("StaticFieldLeak")
         @Volatile private var instance: SampleHub? = null
+
+        /**
+         * Returns the single app-wide hub, creating it on first use.
+         *
+         * @param context Any Android context. Only its application context is kept.
+         * @return The shared [SampleHub].
+         */
         fun get(context: Context): SampleHub =
             instance ?: synchronized(this) {
                 instance ?: SampleHub(context).also { instance = it }

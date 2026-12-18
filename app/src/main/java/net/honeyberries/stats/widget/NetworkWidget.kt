@@ -14,12 +14,19 @@ import androidx.glance.layout.padding
 import net.honeyberries.stats.ui.ModuleUiState
 
 /**
- * Network widget: download speed as the big number, and a two-line graph with
- * download (purple) and upload (green) on one shared scale.
- * Rows below the graph depend on the widget size (see [tierFor]).
+ * Home screen widget for the network. Shows the download speed as the big number and
+ * a graph of download (purple) and upload (green) speeds on one shared scale.
+ * Detail rows below the graph depend on the widget size.
  */
 class NetworkWidget : ModuleWidget(moduleId = "network", displayName = "Network") {
 
+    /**
+     * Draws the network widget contents: the download speed header, the two-line speed
+     * graph, and the speed and peak rows that fit the current size.
+     *
+     * @param state The latest sample and history for the network module, including upload history.
+     * @param size The current size of the widget, used to pick the layout tier.
+     */
     @Composable
     override fun Content(state: ModuleUiState, size: DpSize) {
         // Download speed is the sample value; upload is stored under the "upload" extra.
@@ -82,6 +89,10 @@ class NetworkWidget : ModuleWidget(moduleId = "network", displayName = "Network"
     }
 }
 
+/**
+ * Receiver that Android calls to add, update and remove network widgets on the home screen.
+ */
 class NetworkWidgetReceiver : GlanceAppWidgetReceiver() {
+    /** The widget instance this receiver manages. */
     override val glanceAppWidget: GlanceAppWidget = NetworkWidget()
 }

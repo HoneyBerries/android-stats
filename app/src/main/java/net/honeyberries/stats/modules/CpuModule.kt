@@ -11,7 +11,7 @@ import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/** Debug switch: when true, the module behaves as if no CPU clock can be read. */
+/** Debug switch: when true, the module behaves as if no CPU clock can be read. Keep it false when committing. */
 private const val FORCE_UNAVAILABLE = false
 
 private const val CPU_ROOT = "/sys/devices/system/cpu"
@@ -30,6 +30,12 @@ class CpuModule : StatModule {
     override val id = "cpu"
     override val title = "CPU"
 
+    /**
+     * Emits a CPU clock-position sample every [intervalMs] milliseconds while collected.
+     *
+     * @param intervalMs Time between samples, in milliseconds.
+     * @return A flow of samples. The value is null when the clock speeds cannot be read.
+     */
     override fun samples(intervalMs: Long): Flow<Sample> = flow {
         while (true) {
             val sample = try {
@@ -42,7 +48,14 @@ class CpuModule : StatModule {
         }
     }.flowOn(Dispatchers.IO)
 
-    /** One core's sysfs readings, in kHz. Any field is null when it cannot be read. */
+    /**
+     * One core's clock readings, in kHz. Any frequency is null when it cannot be read.
+     *
+     * @property index The core number.
+     * @property curKhz Current clock speed.
+     * @property minKhz Lowest clock speed the core supports.
+     * @property maxKhz Highest clock speed the core supports.
+     */
     private class CoreReading(
         val index: Int,
         val curKhz: Double?,
@@ -50,6 +63,12 @@ class CpuModule : StatModule {
         val maxKhz: Double?,
     )
 
+    /**
+     * Reads every core and builds the full CPU sample with per-cluster and per-core details.
+     *
+     * @return The sample. Its value is the average clock position across cores (0-100 %),
+     *   or null with a status message when the clocks cannot be read.
+     */
     private fun readCpu(): Sample {
         val now = System.currentTimeMillis()
         if (FORCE_UNAVAILABLE) return unavailable(now)
@@ -89,6 +108,12 @@ class CpuModule : StatModule {
         return Sample(now, positions.average() * 100.0, UNIT, details)
     }
 
+    /**
+     * Reads the current, min and max clock speeds of one core from sysfs.
+     *
+     * @param index The core number, such as 0 for "cpu0".
+     * @return The core's readings. Fields that cannot be read are null.
+     */
     private fun readCore(index: Int): CoreReading {
         val base = "$CPU_ROOT/cpu$index/cpufreq"
         return CoreReading(
@@ -102,6 +127,9 @@ class CpuModule : StatModule {
     /**
      * Where the core sits between its min and max clock, 0.0 to 1.0. Returns null when the
      * current or max frequency is unknown.
+     *
+     * @param core The core's clock readings.
+     * @return The clock position as a fraction from 0.0 to 1.0, or null if it cannot be computed.
      */
     private fun positionOf(core: CoreReading): Double? {
         val cur = core.curKhz ?: return null
@@ -114,6 +142,9 @@ class CpuModule : StatModule {
     /**
      * Reads a sysfs file holding one number (kHz). Returns null when the file is missing, blank,
      * non-numeric, or zero or negative, which all count as unreadable.
+     *
+     * @param path Full path of the sysfs file.
+     * @return The value in kHz, or null if it cannot be read.
      */
     private fun readKhz(path: String): Double? = try {
         File(path).readText().trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
@@ -121,14 +152,32 @@ class CpuModule : StatModule {
         null
     }
 
+    /**
+     * Builds a sample that reports the CPU clock as not readable.
+     *
+     * @param now Timestamp for the sample, in milliseconds since the epoch.
+     * @return A sample with a null value and an explanatory status message.
+     */
     private fun unavailable(now: Long = System.currentTimeMillis()): Sample =
         Sample(now, null, UNIT, mapOf("status" to STATUS_UNAVAILABLE))
 
+    /**
+     * Formats a clock speed, in GHz from 1000 MHz up and in MHz below that.
+     *
+     * @param mhz The clock speed in megahertz.
+     * @return The formatted speed, e.g. "2.40 GHz" or "780 MHz".
+     */
     private fun formatMhz(mhz: Double): String =
         if (mhz >= 1000.0) String.format(Locale.US, "%.2f GHz", mhz / 1000.0)
         else "${mhz.roundToInt()} MHz"
 
-    /** "cores 0-3" for a contiguous run, otherwise the explicit list, "core 5" for one core. */
+    /**
+     * Describes a group of cores in plain words.
+     *
+     * @param indices The core numbers in the group.
+     * @return "core 5" for one core, "cores 0-3" for a contiguous run, or an explicit list such as
+     *   "cores 0, 2, 5" otherwise.
+     */
     private fun coreRange(indices: List<Int>): String {
         val sorted = indices.sorted()
         if (sorted.size == 1) return "core ${sorted[0]}"
