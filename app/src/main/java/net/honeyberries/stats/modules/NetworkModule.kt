@@ -42,7 +42,7 @@ class NetworkModule : StatModule {
                     mapOf(
                         "Download" to formatRate(down),
                         "Upload" to formatRate(up),
-                    ),
+                    ) + totals(rx, tx),
                     extras = mapOf("upload" to up),
                 )
             }
@@ -54,6 +54,34 @@ class NetworkModule : StatModule {
             delay(intervalMs)
         }
     }.flowOn(Dispatchers.IO)
+
+    /**
+     * Data moved since boot: overall, plus the mobile / Wi-Fi split.
+     * Mobile counters can be unsupported; Wi-Fi is "everything that wasn't mobile".
+     */
+    private fun totals(rx: Long, tx: Long): Map<String, String> {
+        val out = linkedMapOf(
+            "Downloaded (since boot)" to formatBytes(rx),
+            "Uploaded (since boot)" to formatBytes(tx),
+        )
+        val mobileRx = TrafficStats.getMobileRxBytes()
+        val mobileTx = TrafficStats.getMobileTxBytes()
+        val unsupported = TrafficStats.UNSUPPORTED.toLong()
+        if (mobileRx != unsupported && mobileTx != unsupported) {
+            out["Mobile data"] = "${formatBytes(mobileRx)} down / ${formatBytes(mobileTx)} up"
+            out["Wi-Fi and other"] =
+                "${formatBytes(maxOf(0L, rx - mobileRx))} down / ${formatBytes(maxOf(0L, tx - mobileTx))} up"
+        }
+        return out
+    }
+
+    /** Auto-scaled size: "512 B", "38.4 KB", "2.1 MB" or "1.3 GB". */
+    private fun formatBytes(bytes: Long): String = when {
+        bytes < 1024L -> "$bytes B"
+        bytes < 1024L * 1024 -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
+        bytes < 1024L * 1024 * 1024 -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024))
+        else -> String.format(Locale.US, "%.2f GB", bytes / (1024.0 * 1024 * 1024))
+    }
 
     /** Auto-scaled rate: "512 B/s", "38.4 KB/s" or "2.1 MB/s". */
     private fun formatRate(bytesPerSec: Double): String = when {

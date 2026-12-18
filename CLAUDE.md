@@ -35,5 +35,5 @@ Android system monitor (Kotlin, Jetpack Compose Material 3, Glance widget). Pack
 - Keep code simple and well commented.
 - Add dependencies through `gradle/libs.versions.toml`.
 - Edit the manifest and build files in the main session; keep delegated tasks to their own files.
-- Prefer delegating implementation work to Haiku subagents (cheaper) and review and build the result yourself.
+- For long, large tasks, prefer delegating implementation work to Haiku subagents (cheaper) and review and build the result yourself. For small tasks (a few files or a quick change), just do the work in the main session.
 - When delegating files in parallel, tell subagents not to run Gradle; build once in the main session afterwards.

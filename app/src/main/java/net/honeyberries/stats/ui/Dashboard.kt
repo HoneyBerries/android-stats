@@ -136,6 +136,26 @@ fun ModuleDetailScreen(state: ModuleUiState?) {
             }
         }
 
+        // Average / min / max over the recent history window (60 samples).
+        if (state.history.size >= 2 && sample != null) {
+            StatCard {
+                Text("Statistics", style = MaterialTheme.typography.titleMedium, color = accent)
+                Text(
+                    "Last ${state.history.size} samples",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                val label = if (state.id == "network") "Download " else ""
+                StatsRows(label, state.history, sample.unit, accent)
+                // Network also keeps its upload history.
+                state.extraHistory["upload"]?.takeIf { it.size >= 2 }?.let {
+                    Spacer(Modifier.height(8.dp))
+                    StatsRows("Upload ", it, sample.unit, accent)
+                }
+            }
+        }
+
         // "status" is only the unavailable message (shown by Unavailable); "charging" is a logic flag, not a row.
         val details = sample?.details.orEmpty().filterKeys { it != "status" && it != "charging" }
         if (details.isNotEmpty()) {
@@ -156,6 +176,30 @@ fun ModuleDetailScreen(state: ModuleUiState?) {
                     }
                 }
             }
+        }
+    }
+}
+
+/** Average, minimum and maximum rows for one series, e.g. "Download average". */
+@Composable
+private fun StatsRows(prefix: String, values: List<Double>, unit: String, accent: androidx.compose.ui.graphics.Color) {
+    listOf(
+        "average" to values.average(),
+        "minimum" to values.min(),
+        "maximum" to values.max(),
+    ).forEach { (name, v) ->
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                (prefix + name).replaceFirstChar { it.uppercase() },
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                formatWithUnit(v, unit),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = accent,
+            )
         }
     }
 }
