@@ -88,7 +88,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         // Only read the widget's route on a fresh start. After a rotation the intent still
         // carries it, and reading it again would reset the page the user is on.
-        if (savedInstanceState == null) {
+        // Skip routes re-delivered from Recents after process death (FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY).
+        if (savedInstanceState == null && (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
             requestedRoute.value = intent?.getStringExtra(EXTRA_ROUTE)
         }
         // If the live notification is switched on, make sure its service is running.

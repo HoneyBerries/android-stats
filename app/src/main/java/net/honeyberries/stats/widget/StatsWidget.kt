@@ -111,16 +111,18 @@ suspend fun updateStatsWidgets(context: Context) {
 }
 
 /**
- * Shows up to five modules as rows, each with a label and value. Rows get a small graph
- * when the widget is tall enough (see [ModuleRow]).
+ * Shows up to six modules as rows, each with a label and value. The row count is capped by the
+ * widget's height (about 18 dp per row, after 24 dp of padding), so small widgets do not clip.
+ * Rows get a small graph when the widget is tall enough (see [ModuleRow]).
  *
- * @param states The module states to show, in display order. Only the first five are used.
+ * @param states The module states to show, in display order. Only the first rows that fit are used.
  * @param size The widget's size in dp.
  */
 @Composable
 private fun SummaryContent(states: List<ModuleUiState>, size: DpSize) {
-    // Six rows: CPU, memory, storage, battery, network and thermal.
-    val shown = states.take(6)
+    // Rows that fit the height, at least 1 and at most 6 (CPU, memory, storage, battery, network, thermal).
+    val rows = ((size.height - 24.dp) / 18.dp).toInt().coerceIn(1, 6)
+    val shown = states.take(rows)
     // Height each row gets; with enough room, rows also get a sparkline.
     val rowHeight = (size.height - 24.dp) / shown.size
     val roomy = rowHeight >= 40.dp
