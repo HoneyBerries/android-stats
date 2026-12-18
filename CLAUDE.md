@@ -8,12 +8,13 @@ Android system monitor (Kotlin, Jetpack Compose Material 3, Glance widget). Pack
 ## Build and run
 - Build: `./gradlew :app:assembleDebug` (output `app/build/outputs/apk/debug/app-debug.apk`).
 - Install on the emulator or a phone: `adb install -r <apk>`. The SDK lives in `~/Android/Sdk` (see `local.properties`, which is not committed).
-- There are no unit tests yet. Verify UI changes by building, installing and taking screenshots (`adb exec-out screencap -p`). Check `adb logcat -d -s AndroidRuntime:E` for crashes.
+- Unit tests: `./gradlew :app:testDebugUnitTest` (JUnit 4, plain JVM, no `android.*`). Keep testable logic in `internal` top-level pure functions (formatters in `core/Format.kt`, `foldSample`, `parseCpuList`, `clockPosition`, `bytesPerSecond`, `evaluateAlerts`, `snapshotText`, `thermalLevel`, ...) and add tests next to them.
+- Verify UI changes by building, installing and taking screenshots (`adb exec-out screencap -p`). Check `adb logcat -d -s AndroidRuntime:E` for crashes.
 
 ## Architecture
 - `core/StatModule.kt`: `StatModule { id, title, samples(intervalMs): Flow<Sample> }` and `Sample(timestampMs, value: Double?, unit, details: Map<String,String>)`. A null `value` means unavailable; the reason goes in `details["status"]`.
 - `core/SampleHub.kt`: one app-wide sampling pipeline (`states: SharedFlow<List<ModuleUiState>>`, `WhileSubscribed`). The ViewModel, the notification service and the widget all collect it so sensors are polled once. Do not add separate polling elsewhere.
-- `modules/`: one file per metric plus `ModuleRegistry.kt` (`allModules(context)`). Module ids: `cpu`, `ram`, `storage`, `battery`, `network`.
+- `modules/`: one file per metric plus `ModuleRegistry.kt` (`allModules(context)`). Module ids: `cpu`, `ram`, `storage`, `battery`, `network`, `thermal` (thermal has no home-screen widget of its own, only a Summary row).
 - `settings/SettingsRepository.kt`: DataStore settings (enabled modules, order, interval, per-module `DisplayStyle`, theme, notification flag).
 - `ui/`: `Dashboard.kt` (cards and detail pages), `Widgets.kt` (Canvas charts and gauges, `formatWithUnit`), `Colors.kt` (`severityColor`, accents, icons), `SettingsScreen.kt`. `MainActivity.kt` does navigation with a state variable, not a navigation library.
 - `service/StatsService.kt`: foreground service (`specialUse`) for the live notification; samples only while the screen is on.
@@ -29,7 +30,9 @@ Android system monitor (Kotlin, Jetpack Compose Material 3, Glance widget). Pack
 - New widget checklist: class + `*Receiver` in `widget/`, `res/xml/<id>_widget_info.xml`, a `widget_<id>_description` string, a `<receiver>` in the manifest, and a line in `updateStatsWidgets` (StatsWidget.kt). Never rename `StatsWidgetReceiver`: that removes widgets users have already placed.
 - Glance has no Canvas: graphs and rings are drawn into small bitmaps (≤480×240 px, transparent background; `RemoteViews` has a memory budget, so check logcat for `TransactionTooLarge`).
 - Widgets refresh live (every 30 s) only while `StatsService` runs with the screen on; otherwise about every 30 min (`updatePeriodMillis`). History lives in `SampleHub`'s process-level `savedStates` so graphs survive pipeline restarts.
-- `Sample.extras` / `ModuleUiState.extraHistory` carry numeric side readings (network `"upload"`). Don't parse the formatted strings in `details`.
+- `Sample.extras` / `ModuleUiState.extraHistory` carry numeric side readings: network `"upload"`, battery `"charging"` (1.0/0.0), storage `"freeBytes"`/`"totalBytes"`, thermal `"headroom"`. Don't parse the formatted strings in `details`.
+- Module widgets deep-link: `WidgetCard(route)` starts `MainActivity` with `EXTRA_ROUTE` (data URI `stats://module/<id>`); the activity is `singleTop` and handles it in `onCreate`/`onNewIntent`.
+- Battery alerts (`service/AlertRules.kt`, `evaluateAlerts`) are driven by an `ACTION_BATTERY_CHANGED` receiver inside `StatsService` (a broadcast, not a second polling pipeline) so they work with the screen off, but only while the service runs.
 
 ## Conventions
 - Keep code simple and well commented.
