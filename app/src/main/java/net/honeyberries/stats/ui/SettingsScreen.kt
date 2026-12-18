@@ -44,6 +44,13 @@ import kotlinx.coroutines.launch
 import net.honeyberries.stats.settings.AppSettings
 import net.honeyberries.stats.settings.DisplayStyle
 import net.honeyberries.stats.settings.INTERVAL_CHOICES
+import net.honeyberries.stats.settings.Palette
+import net.honeyberries.stats.ui.theme.paletteColors
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import net.honeyberries.stats.settings.SettingsRepository
 import net.honeyberries.stats.settings.ThemeMode
 import net.honeyberries.stats.settings.moduleTitle
@@ -189,6 +196,27 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository, onOpenProbe:
                     selected = settings.intervalMs == ms,
                     onClick = { scope.launch { repo.setIntervalMs(ms) } },
                     label = { Text("${ms / 1000} s") },
+                )
+            }
+        }
+
+        // --- Colour palette ---
+        SectionLabel("Palette")
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Palette.entries.forEach { palette ->
+                FilterChip(
+                    selected = settings.palette == palette,
+                    onClick = { scope.launch { repo.setPalette(palette) } },
+                    label = { Text(palette.label) },
+                    leadingIcon = {
+                        // Little colour dot previewing the palette (Wallpaper has no fixed colour).
+                        val dot = if (palette == Palette.WALLPAPER) MaterialTheme.colorScheme.outline
+                        else paletteColors(palette).primaryLight
+                        Box(Modifier.size(14.dp).clip(CircleShape).background(dot))
+                    },
                 )
             }
         }

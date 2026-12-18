@@ -92,7 +92,7 @@ fun StatsApp() {
         ThemeMode.DARK -> true
     }
 
-    StatsTheme(darkTheme = dark) {
+    StatsTheme(darkTheme = dark, palette = settings.palette) {
         MainScaffold(repo, settings)
     }
 }
