@@ -2,6 +2,7 @@ package net.honeyberries.stats.settings
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -115,7 +116,11 @@ data class AppSettings(
 }
 
 /** The single DataStore file that holds all app settings, reached as `context.statsDataStore`. */
-val Context.statsDataStore: DataStore<Preferences> by preferencesDataStore(name = "stats_settings")
+val Context.statsDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "stats_settings",
+    // A corrupt file is replaced with empty preferences, so both reads and edit() keep working.
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+)
 
 /**
  * Reads and writes the user's settings, which are stored in DataStore.
@@ -144,8 +149,10 @@ class SettingsRepository(private val context: Context) {
      * Missing values fall back to the defaults. A corrupt or unreadable prefs file is
      * treated as empty instead of crashing every collector.
      */
-    val settings: Flow<AppSettings> = context.statsDataStore.data.catch { e ->
-        if (e is IOException) emit(emptyPreferences()) else throw e
+    // Corruption is handled by the ReplaceFileCorruptionHandler on the DataStore itself. This catch
+    // covers only plain IOExceptions (e.g. a transient read failure); anything else is rethrown.
+    val settings: Flow<AppSettings> = context.statsDataStore.data.catch {
+        if (it is IOException) emit(emptyPreferences()) else throw it
     }.map { prefs ->
         // Missing value = default (all enabled). An empty string means "none enabled".
         // Unknown ids (from older app versions) are dropped.

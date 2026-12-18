@@ -7,7 +7,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.SharedFlow
@@ -94,8 +96,10 @@ class SampleHub private constructor(context: Context) {
                 ?: ModuleUiState(module.id, module.title, null, emptyList(), DisplayStyle.TEXT)
             module.samples(config.intervalMs)
                 .retryWhen { cause, _ ->
-                    // Rethrow cancellation so the collector stops cleanly.
-                    if (cause is CancellationException) throw cause
+                    // Rethrow only when this collector itself was cancelled, so it stops cleanly.
+                    // A CancellationException thrown by the module (e.g. a timeout) is handled
+                    // like any other error, so it does not cancel the whole pipeline.
+                    if (cause is CancellationException && !currentCoroutineContext().isActive) throw cause
                     // A failing module shows "unavailable", waits one interval and then retries,
                     // so it recovers without restarting the whole app.
                     emit(Sample(System.currentTimeMillis(), null, "", mapOf("status" to (cause.message ?: "Error"))))

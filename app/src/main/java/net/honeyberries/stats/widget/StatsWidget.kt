@@ -1,6 +1,7 @@
 package net.honeyberries.stats.widget
 
 import android.content.Context
+import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -27,6 +28,7 @@ import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import net.honeyberries.stats.core.SampleHub
@@ -70,6 +72,27 @@ class StatsWidget : GlanceAppWidget() {
     }
 }
 
+/** Log tag for widget update failures. */
+private const val TAG = "StatsWidget"
+
+/**
+ * Runs one widget update and logs any failure, so a broken update does not stop the caller.
+ * [CancellationException] is rethrown, not swallowed, so cancelling the caller still stops the work
+ * (unlike runCatching, which would hide the cancellation).
+ *
+ * @param kind A short name of the widget kind, used in the log message.
+ * @param block The update to run, e.g. `{ CpuWidget().updateAll(context) }`.
+ */
+private suspend fun safeUpdate(kind: String, block: suspend () -> Unit) {
+    try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "Failed to update $kind widgets", e)
+    }
+}
+
 /**
  * Asks every placed widget, of every kind, to redraw with the latest readings.
  * Each kind is updated on its own, so one failure does not stop the others.
@@ -78,13 +101,13 @@ class StatsWidget : GlanceAppWidget() {
  * @param context The Android context used to find the placed widgets.
  */
 suspend fun updateStatsWidgets(context: Context) {
-    // runCatching per widget kind: a failing updateAll must not skip the rest.
-    runCatching { StatsWidget().updateAll(context) }
-    runCatching { CpuWidget().updateAll(context) }
-    runCatching { RamWidget().updateAll(context) }
-    runCatching { NetworkWidget().updateAll(context) }
-    runCatching { StorageWidget().updateAll(context) }
-    runCatching { BatteryWidget().updateAll(context) }
+    // safeUpdate per widget kind: a failing updateAll must not skip the rest.
+    safeUpdate("Summary") { StatsWidget().updateAll(context) }
+    safeUpdate("CPU") { CpuWidget().updateAll(context) }
+    safeUpdate("RAM") { RamWidget().updateAll(context) }
+    safeUpdate("Network") { NetworkWidget().updateAll(context) }
+    safeUpdate("Storage") { StorageWidget().updateAll(context) }
+    safeUpdate("Battery") { BatteryWidget().updateAll(context) }
 }
 
 /**

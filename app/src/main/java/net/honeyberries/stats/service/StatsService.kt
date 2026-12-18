@@ -12,8 +12,10 @@ import android.os.PowerManager
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -74,11 +76,15 @@ class StatsService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        // A sticky restart can come back after the user turned the notification off,
-        // so check the setting and stop again if it is off.
-        scope.launch {
-            val enabled = SettingsRepository(applicationContext).settings.first().notificationEnabled
-            if (!enabled) stopSelf()
+        // A sticky restart (intent == null) can come back after the user turned the notification
+        // off, so check the setting and stop again if it is off. A normal start (intent != null)
+        // skips this: SettingsScreen writes the setting asynchronously before it starts the
+        // service, so reading it here could see the old value and stop a just-enabled service.
+        if (intent == null) {
+            scope.launch {
+                val enabled = SettingsRepository(applicationContext).settings.first().notificationEnabled
+                if (!enabled) stopSelf()
+            }
         }
         registerScreenReceiver()
         // Only sample while the screen is on: an always-on monitor must not drain the battery.
@@ -98,7 +104,15 @@ class StatsService : Service() {
                 val now = System.currentTimeMillis()
                 if (now - lastWidgetUpdate >= WIDGET_INTERVAL_MS) {
                     lastWidgetUpdate = now
-                    runCatching { updateStatsWidgets(this@StatsService) }
+                    // Not runCatching: it would swallow CancellationException and keep the
+                    // coroutine running after it was cancelled (e.g. when the screen turns off).
+                    try {
+                        updateStatsWidgets(this@StatsService)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Widget refresh failed", e)
+                    }
                 }
             }
         }
@@ -211,6 +225,7 @@ class StatsService : Service() {
     }
 
     companion object {
+        private const val TAG = "StatsService"
         private const val CHANNEL_ID = "live_stats"
         private const val NOTIFICATION_ID = 1
         private const val WIDGET_INTERVAL_MS = 30_000L
