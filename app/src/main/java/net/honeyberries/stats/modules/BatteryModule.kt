@@ -115,9 +115,10 @@ class BatteryModule(private val context: Context) : StatModule {
             else -> "Unknown"
         }
 
-        // CURRENT_NOW is in microamps; Integer.MIN_VALUE means "not supported".
+        // CURRENT_NOW should be microamps, but some phones report milliamps.
+        // Integer.MIN_VALUE means "not supported".
         val currentUa: Int = try {
-            bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
+            normalizeCurrentUa(bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW))
         } catch (e: Exception) {
             Int.MIN_VALUE
         }
@@ -295,3 +296,14 @@ class BatteryModule(private val context: Context) : StatModule {
         null
     }
 }
+
+/**
+ * Converts a raw CURRENT_NOW reading to microamps. The API says microamps, but some devices
+ * report milliamps. A real microamp reading below 10 000 would be under 10 mA, which is
+ * implausible for a phone that is on, so such small magnitudes are treated as milliamps.
+ *
+ * @param raw The raw reading; [Int.MIN_VALUE] means "not supported" and is returned unchanged.
+ * @return The reading in microamps.
+ */
+internal fun normalizeCurrentUa(raw: Int): Int =
+    if (raw == Int.MIN_VALUE || raw == 0 || kotlin.math.abs(raw) >= 10_000) raw else raw * 1000
