@@ -18,11 +18,21 @@ import java.util.Date
 import java.util.Locale
 import kotlin.time.Duration.Companion.milliseconds
 
-/** Reports battery percent, with temperature, voltage, current etc. as details. */
+/**
+ * Reports battery percent, with temperature, voltage, current and health as details.
+ *
+ * @property context Context used to reach the battery services.
+ */
 class BatteryModule(private val context: Context) : StatModule {
     override val id = "battery"
     override val title = "Battery"
 
+    /**
+     * Emits a battery sample every [intervalMs] milliseconds while collected.
+     *
+     * @param intervalMs Time between samples, in milliseconds.
+     * @return A flow of samples with the charge percentage as the value.
+     */
     override fun samples(intervalMs: Long): Flow<Sample> = flow {
         val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
         while (true) {
@@ -31,6 +41,13 @@ class BatteryModule(private val context: Context) : StatModule {
         }
     }.flowOn(Dispatchers.IO)
 
+    /**
+     * Reads the current battery state and fills in the detail readings.
+     *
+     * @param bm The battery manager service, used for live properties such as current.
+     * @return A sample with the charge percentage as its value. The value is null (with a status
+     *   message) when the battery information is not available.
+     */
     private fun readBattery(bm: BatteryManager): Sample {
         val now = System.currentTimeMillis()
         // A "sticky" broadcast: registerReceiver with a null receiver just returns the last value.
@@ -106,6 +123,11 @@ class BatteryModule(private val context: Context) : StatModule {
      * Wear, cycle count, age and other long-term health readings.
      * Most of these need Android 14 (API 34) and a battery fuel gauge that reports them,
      * so each one is optional and simply omitted when the device does not provide it.
+     *
+     * @param bm The battery manager service, used for live properties.
+     * @param intent The sticky battery broadcast, used for cycle count and technology.
+     * @param percent The current charge percentage, or null if unknown.
+     * @param details The detail map to fill in. Entries are added in place.
      */
     private fun addLongTermHealth(
         bm: BatteryManager,
@@ -179,24 +201,46 @@ class BatteryModule(private val context: Context) : StatModule {
         if (source != null) details["power source"] = source
     }
 
-    /** Reads an int battery property, or null when unsupported or it throws. */
+    /**
+     * Reads an integer battery property.
+     *
+     * @param bm The battery manager service.
+     * @param id The property to read, such as [BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER].
+     * @return The value, or null when the device does not support it or the read fails.
+     */
     private fun prop(bm: BatteryManager, id: Int): Int? = try {
         bm.getIntProperty(id).takeIf { it != Int.MIN_VALUE }
     } catch (e: Exception) {
         null
     }
 
+    /**
+     * Formats a Unix timestamp as a localized medium-length date.
+     *
+     * @param epochSeconds Seconds since 1970-01-01 UTC.
+     * @return The formatted date, e.g. "Mar 4, 2024".
+     */
     private fun formatDate(epochSeconds: Long): String =
         DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(epochSeconds * 1000))
 
-    /** Reads a number from /sys/class/power_supply/battery/<name>; null if missing or unreadable. */
+    /**
+     * Reads a number from /sys/class/power_supply/battery/, which is often blocked for normal apps.
+     *
+     * @param name The file name inside the battery folder, such as "charge_full".
+     * @return The number, or null if the file is missing or unreadable.
+     */
     private fun sysfsLong(name: String): Long? = try {
         java.io.File("/sys/class/power_supply/battery/$name").readText().trim().toLongOrNull()
     } catch (e: Exception) {
         null
     }
 
-    /** "1 y 3 mo" style age from a start time in ms. */
+    /**
+     * Formats how long ago something started, e.g. "1 y 3 mo", "4 mo" or "12 d".
+     *
+     * @param startMs The start time, in milliseconds since the epoch.
+     * @return The age as short text. Never negative.
+     */
     private fun formatAge(startMs: Long): String {
         val days = ((System.currentTimeMillis() - startMs) / 86_400_000L).coerceAtLeast(0)
         val years = days / 365
@@ -211,6 +255,8 @@ class BatteryModule(private val context: Context) : StatModule {
     /**
      * Rated battery capacity in mAh from the hidden PowerProfile class.
      * Returns null if the reflection fails or the value looks bogus (some devices report 0 or 1000).
+     *
+     * @return The rated capacity in mAh, or null if it cannot be read.
      */
     @SuppressLint("PrivateApi")
     private fun designCapacityMah(): Double? = try {

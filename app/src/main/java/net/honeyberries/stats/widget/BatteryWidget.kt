@@ -22,12 +22,20 @@ import net.honeyberries.stats.ui.ModuleUiState
 import kotlin.math.roundToInt
 
 /**
- * Battery widget: a ring gauge with the charge percent in the middle.
- * Battery changes slowly, so there is no history graph here (unlike the CPU widget).
- * Bigger sizes add the battery details next to the ring.
+ * Home screen widget for the battery. Shows a ring gauge with the charge percentage
+ * in the middle. There is no history graph, because the battery changes slowly.
+ * Bigger sizes add battery details such as state and temperature next to the ring.
  */
 class BatteryWidget : ModuleWidget(moduleId = "battery", displayName = "Battery") {
 
+    /**
+     * Draws the battery widget contents: a charge ring with the percentage, plus the
+     * battery detail rows when the widget is medium or large. At the small size, a bolt
+     * after the percentage shows the phone is charging.
+     *
+     * @param state The latest sample for the battery module.
+     * @param size The current size of the widget, used to pick the layout tier.
+     */
     @Composable
     override fun Content(state: ModuleUiState, size: DpSize) {
         val value = state.sample?.value
@@ -91,6 +99,10 @@ class BatteryWidget : ModuleWidget(moduleId = "battery", displayName = "Battery"
     }
 }
 
+/**
+ * Receiver that Android calls to add, update and remove battery widgets on the home screen.
+ */
 class BatteryWidgetReceiver : GlanceAppWidgetReceiver() {
+    /** The widget instance this receiver manages. */
     override val glanceAppWidget: GlanceAppWidget = BatteryWidget()
 }

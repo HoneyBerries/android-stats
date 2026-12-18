@@ -11,7 +11,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-/** How a module's widget is drawn (named after the MacStats widget types). */
+/** How a module's value is drawn on its card and detail page (named after the MacStats widget types). */
 enum class DisplayStyle(val label: String) {
     TEXT("Text"),
     BAR("Bar"),
@@ -41,7 +41,12 @@ val ALL_MODULE_IDS = listOf("cpu", "ram", "storage", "battery", "network")
 /** Allowed refresh intervals (milliseconds). */
 val INTERVAL_CHOICES = listOf(1000L, 2000L, 5000L)
 
-/** Human-readable name for a module id. */
+/**
+ * Human-readable name for a module id, such as "cpu" becoming "CPU".
+ *
+ * @param id the module id.
+ * @return the name to show on screen, or the id itself if it is unknown.
+ */
 fun moduleTitle(id: String): String = when (id) {
     "cpu" -> "CPU"
     "ram" -> "Memory"
@@ -51,32 +56,58 @@ fun moduleTitle(id: String): String = when (id) {
     else -> id
 }
 
-/** The style a module uses until the user picks one. */
+/**
+ * The style a module uses until the user picks one: line charts for CPU and network,
+ * bars for everything else.
+ *
+ * @param id the module id.
+ * @return the default display style for that module.
+ */
 fun defaultStyle(id: String): DisplayStyle = when (id) {
     "cpu", "network" -> DisplayStyle.LINE
     else -> DisplayStyle.BAR
 }
 
-/** Everything the user can configure. */
+/**
+ * Everything the user can configure.
+ *
+ * @property enabledIds the ids of the modules that are switched on.
+ * @property order the order modules appear in, whether enabled or not.
+ * @property intervalMs how often the stats refresh, in milliseconds.
+ * @property styles the chosen display style for each module.
+ * @property themeMode light, dark or follow the phone.
+ * @property notificationEnabled whether the live stats notification (a foreground service) is shown.
+ * @property palette the colour palette used throughout the app.
+ */
 data class AppSettings(
     val enabledIds: Set<String> = ALL_MODULE_IDS.toSet(),
     val order: List<String> = ALL_MODULE_IDS,
     val intervalMs: Long = 2000L,
     val styles: Map<String, DisplayStyle> = ALL_MODULE_IDS.associateWith { defaultStyle(it) },
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    /** Show a live stats notification (foreground service). */
     val notificationEnabled: Boolean = false,
     val palette: Palette = Palette.INDIGO,
 ) {
+    /**
+     * The style chosen for a module, or its default if none was chosen.
+     *
+     * @param id the module id.
+     * @return the display style to use for that module.
+     */
     fun styleFor(id: String): DisplayStyle = styles[id] ?: defaultStyle(id)
 
     /** Enabled module ids in the saved order. */
     val enabledInOrder: List<String> get() = order.filter { it in enabledIds }
 }
 
-// One DataStore file for the whole app, reachable as `context.statsDataStore`.
+/** The single DataStore file that holds all app settings, reached as `context.statsDataStore`. */
 val Context.statsDataStore: DataStore<Preferences> by preferencesDataStore(name = "stats_settings")
 
+/**
+ * Reads and writes the user's settings, which are stored in DataStore.
+ *
+ * @param context used to reach the settings file.
+ */
 class SettingsRepository(private val context: Context) {
 
     private val enabledKey = stringPreferencesKey("enabled_modules") // "cpu,ram"
@@ -85,10 +116,26 @@ class SettingsRepository(private val context: Context) {
     private val themeKey = stringPreferencesKey("theme_mode")
     private val paletteKey = stringPreferencesKey("palette")
     private val notifKey = booleanPreferencesKey("notification_enabled")
+
+    /**
+     * The storage key for one module's saved display style.
+     *
+     * @param id the module id.
+     * @return the preferences key for that module's style.
+     */
     private fun styleKey(id: String) = stringPreferencesKey("style_$id")
 
+    /**
+     * Turns a comma-separated list such as "cpu,ram" into a list of ids, skipping blanks.
+     *
+     * @return the individual ids.
+     */
     private fun String.toIdList(): List<String> = split(",").filter { it.isNotBlank() }
 
+    /**
+     * A stream of the current settings. It emits again whenever any setting changes.
+     * Missing values fall back to the defaults.
+     */
     val settings: Flow<AppSettings> = context.statsDataStore.data.map { prefs ->
         // Missing value = default (all enabled). An empty string means "none enabled".
         val enabled = prefs[enabledKey]?.toIdList()?.toSet() ?: ALL_MODULE_IDS.toSet()
@@ -110,6 +157,12 @@ class SettingsRepository(private val context: Context) {
         AppSettings(enabled, order, interval, styles, theme, prefs[notifKey] ?: false, palette)
     }
 
+    /**
+     * Switches a module on or off.
+     *
+     * @param id the module id.
+     * @param enabled true to show the module, false to hide it.
+     */
     suspend fun setModuleEnabled(id: String, enabled: Boolean) {
         context.statsDataStore.edit { prefs ->
             val current = prefs[enabledKey]?.toIdList()?.toSet() ?: ALL_MODULE_IDS.toSet()
@@ -118,26 +171,58 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
+    /**
+     * Saves the order modules appear in.
+     *
+     * @param order the module ids, in the order they should be shown.
+     */
     suspend fun setOrder(order: List<String>) {
         context.statsDataStore.edit { it[orderKey] = order.joinToString(",") }
     }
 
+    /**
+     * Saves how often the stats refresh.
+     *
+     * @param ms the refresh interval in milliseconds (one of [INTERVAL_CHOICES]).
+     */
     suspend fun setIntervalMs(ms: Long) {
         context.statsDataStore.edit { it[intervalKey] = ms }
     }
 
+    /**
+     * Saves the display style for one module.
+     *
+     * @param id the module id.
+     * @param style the display style to use.
+     */
     suspend fun setStyle(id: String, style: DisplayStyle) {
         context.statsDataStore.edit { it[styleKey(id)] = style.name }
     }
 
+    /**
+     * Saves whether the live stats notification is on. This only stores the choice; the caller
+     * starts or stops [net.honeyberries.stats.service.StatsService].
+     *
+     * @param enabled true to show the notification, false to hide it.
+     */
     suspend fun setNotificationEnabled(enabled: Boolean) {
         context.statsDataStore.edit { it[notifKey] = enabled }
     }
 
+    /**
+     * Saves the light, dark or follow-the-phone choice.
+     *
+     * @param mode the theme mode to use.
+     */
     suspend fun setThemeMode(mode: ThemeMode) {
         context.statsDataStore.edit { it[themeKey] = mode.name }
     }
 
+    /**
+     * Saves the colour palette.
+     *
+     * @param palette the palette to use.
+     */
     suspend fun setPalette(palette: Palette) {
         context.statsDataStore.edit { it[paletteKey] = palette.name }
     }

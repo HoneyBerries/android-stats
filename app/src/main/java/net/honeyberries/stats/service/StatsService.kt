@@ -32,11 +32,29 @@ import net.honeyberries.stats.ui.ModuleUiState
  */
 class StatsService : Service() {
 
+    /** Runs the sampling work in the background, separate from the main thread. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** The running sampling job, or null when sampling is paused (screen off). */
     private var job: Job? = null
 
+    /**
+     * This service is not bound to anything, so it always returns null.
+     *
+     * @param intent the intent used to bind, unused here.
+     * @return null, because binding is not supported.
+     */
     override fun onBind(intent: Intent?): IBinder? = null
 
+    /**
+     * Starts the service in the foreground, watches for screen on and off, and begins
+     * sampling if the screen is currently on.
+     *
+     * @param intent the intent that started the service, may be null on a restart.
+     * @param flags extra information about the start request, from Android.
+     * @param startId a unique id for this start request, from Android.
+     * @return START_STICKY, so Android restarts the service if it is stopped by the system.
+     */
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         createChannel()
         // Must call startForeground quickly, so show a placeholder first.
@@ -69,16 +87,25 @@ class StatsService : Service() {
         }
     }
 
+    /** Pauses sampling and stops refreshing the notification and widgets. */
     private fun stopCollecting() {
         job?.cancel()
         job = null
     }
 
+    /** Listens for the screen turning on or off. Null until it is registered. */
     private var screenReceiver: BroadcastReceiver? = null
 
+    /** Registers the screen on/off listener once, so sampling follows the screen. */
     private fun registerScreenReceiver() {
         if (screenReceiver != null) return
         screenReceiver = object : BroadcastReceiver() {
+            /**
+             * Starts sampling when the screen turns on, and stops it when the screen turns off.
+             *
+             * @param context the context the broadcast was received in.
+             * @param intent the broadcast, whose action says screen on or off.
+             */
             override fun onReceive(context: Context, intent: Intent) {
                 if (intent.action == Intent.ACTION_SCREEN_ON) startCollecting() else stopCollecting()
             }
@@ -90,6 +117,7 @@ class StatsService : Service() {
         ContextCompat.registerReceiver(this, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
+    /** Unregisters the screen listener and cancels all background work. */
     override fun onDestroy() {
         screenReceiver?.let { unregisterReceiver(it) }
         screenReceiver = null
@@ -97,14 +125,30 @@ class StatsService : Service() {
         super.onDestroy()
     }
 
-    /** One line, e.g. "CPU 32% · Memory 54% · Battery 80%". */
+    /**
+     * Builds the one-line notification title, e.g. "CPU 32% · Memory 54% · Battery 80%".
+     *
+     * @param states the current state of each enabled module.
+     * @return the modules and their values joined on one line.
+     */
     private fun summary(states: List<ModuleUiState>): String =
         states.joinToString("  ·  ") { "${it.title} ${valueText(it)}" }
 
-    /** Expanded text: one line per module. */
+    /**
+     * Builds the expanded notification text, with one line per module.
+     *
+     * @param states the current state of each enabled module.
+     * @return a multi-line string, one "name: value" line per module.
+     */
     private fun details(states: List<ModuleUiState>): String =
         states.joinToString("\n") { "${it.title}: ${valueText(it)}" }
 
+    /**
+     * Formats one module's latest value for display, with units such as % or MB/s.
+     *
+     * @param s the module's current state.
+     * @return the formatted value, "…" while loading, or "n/a" if unavailable.
+     */
     private fun valueText(s: ModuleUiState): String {
         val sample = s.sample ?: return "…"
         val v = sample.value ?: return "n/a"
@@ -119,6 +163,14 @@ class StatsService : Service() {
         }
     }
 
+    /**
+     * Builds the ongoing, silent notification that the foreground service shows.
+     * Tapping it opens the app.
+     *
+     * @param title the main line of the notification.
+     * @param big optional longer text shown when the notification is expanded, or null.
+     * @return the finished notification.
+     */
     private fun build(title: String, big: String?): Notification {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java),
@@ -137,6 +189,7 @@ class StatsService : Service() {
         return b.build()
     }
 
+    /** Creates the low-importance notification channel if it does not exist yet. */
     private fun createChannel() {
         val nm = getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL_ID) == null) {
@@ -152,10 +205,20 @@ class StatsService : Service() {
         private const val NOTIFICATION_ID = 1
         private const val WIDGET_INTERVAL_MS = 30_000L
 
+        /**
+         * Starts the live stats service as a foreground service.
+         *
+         * @param context used to start the service.
+         */
         fun start(context: Context) {
             ContextCompat.startForegroundService(context, Intent(context, StatsService::class.java))
         }
 
+        /**
+         * Stops the live stats service and removes its notification.
+         *
+         * @param context used to stop the service.
+         */
         fun stop(context: Context) {
             context.stopService(Intent(context, StatsService::class.java))
         }

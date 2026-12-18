@@ -57,7 +57,17 @@ import net.honeyberries.stats.ui.accentColor
 import net.honeyberries.stats.ui.moduleIcon
 import net.honeyberries.stats.ui.theme.StatsTheme
 
+/**
+ * The app's only activity. It restarts the live notification if the user turned it on,
+ * then shows the Compose UI.
+ */
 class MainActivity : ComponentActivity() {
+    /**
+     * Sets up edge-to-edge drawing, restarts the notification service if needed,
+     * and shows the app UI.
+     *
+     * @param savedInstanceState the state saved by a previous run, or null on a fresh start.
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -80,6 +90,10 @@ private const val ROUTE_PROBE = "probe"
 /** The bottom bar shows Overview plus this many enabled modules (max 5 items). */
 private const val MAX_BAR_MODULES = 4
 
+/**
+ * Root of the app. Reads the saved settings, picks light or dark mode, and applies the
+ * colour palette to everything inside.
+ */
 @Composable
 fun StatsApp() {
     val context = LocalContext.current
@@ -97,6 +111,13 @@ fun StatsApp() {
     }
 }
 
+/**
+ * Lays out the main screen: the app bar, the bottom navigation bar, and the page for the
+ * current route. Shows the Overview, Settings, Device support or a module detail page.
+ *
+ * @param repo the settings store, passed on to the Settings page.
+ * @param settings the user's current settings, used to pick which pages and tabs appear.
+ */
 @Composable
 private fun MainScaffold(repo: SettingsRepository, settings: AppSettings) {
     val vm: DashboardViewModel = viewModel()
@@ -184,7 +205,15 @@ private fun MainScaffold(repo: SettingsRepository, settings: AppSettings) {
     }
 }
 
-/** App bar with an optional back arrow (left) and a settings gear (right). */
+/**
+ * App bar with an optional back arrow (left) and a settings gear (right).
+ *
+ * @param title the page name shown in the bar.
+ * @param showBack whether to show the back arrow.
+ * @param onBack called when the back arrow is tapped.
+ * @param showSettingsButton whether to show the settings gear.
+ * @param onSettings called when the settings gear is tapped.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun StatsTopBar(
@@ -214,7 +243,12 @@ private fun StatsTopBar(
     )
 }
 
-/** Nav bar item colours: the selected icon sits in a pill tinted with the item's accent. */
+/**
+ * Colours for a navigation bar item: the selected icon sits in a pill tinted with the accent.
+ *
+ * @param accent the colour to use for the selected item.
+ * @return the colour set for a navigation bar item.
+ */
 @Composable
 private fun navColors(accent: Color) = NavigationBarItemDefaults.colors(
     selectedIconColor = accent,

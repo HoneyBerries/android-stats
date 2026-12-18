@@ -5,8 +5,20 @@ import androidx.compose.ui.graphics.lerp
 import net.honeyberries.stats.settings.Palette
 
 /**
- * The colours that define one palette. Everything else in the colour scheme
- * (containers, on-colours) is derived from these in [PaletteColors.scheme] helpers.
+ * The base colours that define one palette. The rest of the colour scheme
+ * (containers, text colours) is derived from these in Theme.kt.
+ *
+ * @property primaryLight main accent colour in light mode.
+ * @property primaryDark main accent colour in dark mode.
+ * @property secondaryLight secondary accent colour in light mode.
+ * @property secondaryDark secondary accent colour in dark mode.
+ * @property tertiaryLight third accent colour in light mode.
+ * @property tertiaryDark third accent colour in dark mode.
+ * @property lightBackground page background in light mode.
+ * @property lightTrack background of gauges and charts in light mode.
+ * @property darkBackground page background in dark mode.
+ * @property darkCard card colour in dark mode.
+ * @property darkTrack background of gauges and charts in dark mode.
  */
 class PaletteColors(
     val primaryLight: Color, val primaryDark: Color,
@@ -16,9 +28,16 @@ class PaletteColors(
     val darkBackground: Color, val darkCard: Color, val darkTrack: Color,
 )
 
+/** The white card colour used in light mode. */
 val LightCard = Color(0xFFFFFFFF)
 
-/** Colours for a palette. WALLPAPER has no colours of its own, so it falls back to Indigo. */
+/**
+ * Returns the colours for a palette. Wallpaper has no colours of its own,
+ * so it falls back to Indigo.
+ *
+ * @param palette the palette the user chose.
+ * @return the base colours for that palette.
+ */
 fun paletteColors(palette: Palette): PaletteColors = when (palette) {
     Palette.OCEAN -> PaletteColors(
         Color(0xFF0277BD), Color(0xFF8FD0FF), Color(0xFF00897B), Color(0xFF6FDCCB), Color(0xFF5C6BC0), Color(0xFFB4BEFF),
@@ -47,5 +66,12 @@ fun paletteColors(palette: Palette): PaletteColors = when (palette) {
     )
 }
 
-/** Mix [c] into [base] by [amount] (0..1). Used to derive container colours. */
+/**
+ * Blends two colours together. Used to derive container and text colours.
+ *
+ * @param base the starting colour.
+ * @param c the colour to blend in.
+ * @param amount how much of [c] to use, from 0 (only [base]) to 1 (only [c]).
+ * @return the blended colour.
+ */
 fun mix(base: Color, c: Color, amount: Float): Color = lerp(base, c, amount)
