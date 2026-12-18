@@ -27,6 +27,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import net.honeyberries.stats.MainActivity
 import net.honeyberries.stats.R
 import net.honeyberries.stats.widget.updateStatsWidgets
@@ -56,6 +57,13 @@ class StatsService : Service() {
     /** Latest settings, kept up to date by a collector in [registerBatteryAlerts]. Null until loaded. */
     @Volatile
     private var latestSettings: AppSettings? = null
+
+    /**
+     * The most recent battery intent (live or sticky). Kept so that when the settings arrive
+     * later, the collector in [registerBatteryAlerts] can re-check alerts against them.
+     */
+    @Volatile
+    private var lastBatteryIntent: Intent? = null
 
     /**
      * This service is not bound to anything, so it always returns null.
@@ -176,7 +184,15 @@ class StatsService : Service() {
     private fun registerBatteryAlerts() {
         if (batteryReceiver != null) return
         scope.launch {
-            SettingsRepository(applicationContext).settings.collect { latestSettings = it }
+            SettingsRepository(applicationContext).settings.collect { settings ->
+                latestSettings = settings
+                // Re-check alerts with the newest settings and the last known reading. This covers the
+                // first reading (which arrived before settings loaded) and threshold changes. firedAlerts
+                // is only touched on the main thread, so hop there before calling onBatteryIntent.
+                withContext(Dispatchers.Main) {
+                    lastBatteryIntent?.let { onBatteryIntent(it) }
+                }
+            }
         }
         val receiver = object : BroadcastReceiver() {
             /**
@@ -185,7 +201,10 @@ class StatsService : Service() {
              * @param context the context the broadcast was received in.
              * @param intent the ACTION_BATTERY_CHANGED broadcast.
              */
-            override fun onReceive(context: Context, intent: Intent) = onBatteryIntent(intent)
+            override fun onReceive(context: Context, intent: Intent) {
+                lastBatteryIntent = intent
+                onBatteryIntent(intent)
+            }
         }
         batteryReceiver = receiver
         val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
@@ -194,7 +213,10 @@ class StatsService : Service() {
         val sticky: Intent? = ContextCompat.registerReceiver(
             this, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED,
         )
-        sticky?.let { onBatteryIntent(it) }
+        sticky?.let {
+            lastBatteryIntent = it
+            onBatteryIntent(it)
+        }
     }
 
     /**
