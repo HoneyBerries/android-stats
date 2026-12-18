@@ -137,6 +137,9 @@ private fun MainScaffold(repo: SettingsRepository, settings: AppSettings) {
             ),
         ),
         containerColor = Color.Transparent,
+        // A transparent container has no matching content colour, so text would fall back to
+        // black (unreadable in dark mode). Set it explicitly.
+        contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
             // The probe page draws its own app bar.
             if (current != ROUTE_PROBE) {
