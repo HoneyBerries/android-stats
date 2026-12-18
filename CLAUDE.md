@@ -3,7 +3,7 @@
 Guidance for AI coding agents working in this repo. Humans: see README.md.
 
 ## What this is
-Android system monitor (Kotlin, Jetpack Compose Material 3, Glance widget) inspired by exelban/stats. Package `net.honeyberries.stats`, minSdk 30, targetSdk 37. No root and no Shizuku, by design.
+Android system monitor (Kotlin, Jetpack Compose Material 3, Glance widget). Package `net.honeyberries.stats`, minSdk 30, targetSdk 37. No root and no Shizuku, by design.
 
 ## Build and run
 - Build: `./gradlew :app:assembleDebug` (output `app/build/outputs/apk/debug/app-debug.apk`).
@@ -32,7 +32,7 @@ Android system monitor (Kotlin, Jetpack Compose Material 3, Glance widget) inspi
 - `Sample.extras` / `ModuleUiState.extraHistory` carry numeric side readings (network `"upload"`). Don't parse the formatted strings in `details`.
 
 ## Conventions
-- Keep code simple and commented; the author is new to Android.
+- Keep code simple and well commented.
 - Add dependencies through `gradle/libs.versions.toml`.
 - Edit the manifest and build files in the main session; keep delegated tasks to their own files.
 - Prefer delegating implementation work to Haiku subagents (cheaper) and review and build the result yourself.
