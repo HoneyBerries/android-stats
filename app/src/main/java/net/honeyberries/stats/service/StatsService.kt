@@ -19,12 +19,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import net.honeyberries.stats.MainActivity
 import net.honeyberries.stats.R
 import net.honeyberries.stats.widget.updateStatsWidgets
 import net.honeyberries.stats.core.SampleHub
+import net.honeyberries.stats.settings.SettingsRepository
 import net.honeyberries.stats.ui.ModuleUiState
+import net.honeyberries.stats.ui.formatWithUnit
 
 /**
  * Keeps a live stats notification in the shade (our version of the MacStats menu bar).
@@ -53,16 +56,30 @@ class StatsService : Service() {
      * @param intent the intent that started the service, may be null on a restart.
      * @param flags extra information about the start request, from Android.
      * @param startId a unique id for this start request, from Android.
-     * @return START_STICKY, so Android restarts the service if it is stopped by the system.
+     * @return START_STICKY, so Android restarts the service if it is stopped by the system,
+     *   or START_NOT_STICKY if startForeground failed.
      */
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         createChannel()
         // Must call startForeground quickly, so show a placeholder first.
-        startForeground(
-            NOTIFICATION_ID,
-            build("Starting…", null),
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
-        )
+        // It can throw (e.g. ForegroundServiceStartNotAllowedException on a background
+        // sticky restart, or SecurityException), so stop quietly instead of crashing.
+        try {
+            startForeground(
+                NOTIFICATION_ID,
+                build("Starting…", null),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+            )
+        } catch (e: Exception) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        // A sticky restart can come back after the user turned the notification off,
+        // so check the setting and stop again if it is off.
+        scope.launch {
+            val enabled = SettingsRepository(applicationContext).settings.first().notificationEnabled
+            if (!enabled) stopSelf()
+        }
         registerScreenReceiver()
         // Only sample while the screen is on: an always-on monitor must not drain the battery.
         if (getSystemService(PowerManager::class.java).isInteractive) startCollecting() else stopCollecting()
@@ -145,6 +162,7 @@ class StatsService : Service() {
 
     /**
      * Formats one module's latest value for display, with units such as % or MB/s.
+     * Uses the same formatter as the dashboard, so the numbers match the app.
      *
      * @param s the module's current state.
      * @return the formatted value, "…" while loading, or "n/a" if unavailable.
@@ -152,15 +170,7 @@ class StatsService : Service() {
     private fun valueText(s: ModuleUiState): String {
         val sample = s.sample ?: return "…"
         val v = sample.value ?: return "n/a"
-        return when (sample.unit) {
-            "%" -> "${Math.round(v)}%"
-            "B/s" -> when {
-                v >= 1_048_576 -> "%.1f MB/s".format(v / 1_048_576)
-                v >= 1024 -> "%.0f KB/s".format(v / 1024)
-                else -> "${Math.round(v)} B/s"
-            }
-            else -> "%.1f %s".format(v, sample.unit)
-        }
+        return formatWithUnit(v, sample.unit)
     }
 
     /**
