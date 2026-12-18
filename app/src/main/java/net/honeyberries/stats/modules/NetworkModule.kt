@@ -1,6 +1,12 @@
 package net.honeyberries.stats.modules
 
+import android.annotation.SuppressLint
+import android.app.AppOpsManager
+import android.app.usage.NetworkStatsManager
+import android.content.Context
+import android.net.ConnectivityManager
 import android.net.TrafficStats
+import android.os.Process
 import android.os.SystemClock
 import net.honeyberries.stats.core.Sample
 import net.honeyberries.stats.core.StatModule
@@ -9,10 +15,19 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import java.util.Calendar
 import java.util.Locale
 
+/** True if the user has granted "Usage access", which NetworkStatsManager needs. */
+fun hasUsageAccess(context: Context): Boolean {
+    val ops = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+    return ops.unsafeCheckOpNoThrow(
+        AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName,
+    ) == AppOpsManager.MODE_ALLOWED
+}
+
 /** Reports download speed (value) and upload speed (details) in bytes per second. */
-class NetworkModule : StatModule {
+class NetworkModule(private val context: Context) : StatModule {
     override val id = "network"
     override val title = "Network"
 
@@ -21,10 +36,17 @@ class NetworkModule : StatModule {
         var lastTx = TrafficStats.getTotalTxBytes()
         var lastTime = SystemClock.elapsedRealtime()
         var first = true
+        var usage: Map<String, String> = emptyMap()
+        var usageAt = 0L
         while (true) {
             val rx = TrafficStats.getTotalRxBytes()
             val tx = TrafficStats.getTotalTxBytes()
             val time = SystemClock.elapsedRealtime()
+            // Usage-access queries are slower than TrafficStats, so refresh them at most every 15 s.
+            if (time - usageAt >= 15_000L) {
+                usage = usageToday()
+                usageAt = time
+            }
             val seconds = (time - lastTime) / 1000.0
             val unsupported = rx == TrafficStats.UNSUPPORTED.toLong() ||
                 tx == TrafficStats.UNSUPPORTED.toLong()
@@ -42,7 +64,7 @@ class NetworkModule : StatModule {
                     mapOf(
                         "Download" to formatRate(down),
                         "Upload" to formatRate(up),
-                    ) + totals(rx, tx),
+                    ) + totals(rx, tx) + usage,
                     extras = mapOf("upload" to up),
                 )
             }
@@ -55,24 +77,38 @@ class NetworkModule : StatModule {
         }
     }.flowOn(Dispatchers.IO)
 
+    /** Data moved since boot, over every interface (Wi-Fi, mobile, tethering...). */
+    private fun totals(rx: Long, tx: Long): Map<String, String> = linkedMapOf(
+        "Downloaded (since boot)" to formatBytes(rx),
+        "Uploaded (since boot)" to formatBytes(tx),
+    )
+
     /**
-     * Data moved since boot: overall, plus the mobile / Wi-Fi split.
-     * Mobile counters can be unsupported; Wi-Fi is "everything that wasn't mobile".
+     * Today's Wi-Fi and mobile data from NetworkStatsManager (real per-transport counters).
+     * Empty when usage access has not been granted; the detail page then shows a grant button.
      */
-    private fun totals(rx: Long, tx: Long): Map<String, String> {
-        val out = linkedMapOf(
-            "Downloaded (since boot)" to formatBytes(rx),
-            "Uploaded (since boot)" to formatBytes(tx),
-        )
-        val mobileRx = TrafficStats.getMobileRxBytes()
-        val mobileTx = TrafficStats.getMobileTxBytes()
-        val unsupported = TrafficStats.UNSUPPORTED.toLong()
-        if (mobileRx != unsupported && mobileTx != unsupported) {
-            out["Mobile data"] = "${formatBytes(mobileRx)} down / ${formatBytes(mobileTx)} up"
-            out["Wi-Fi and other"] =
-                "${formatBytes(maxOf(0L, rx - mobileRx))} down / ${formatBytes(maxOf(0L, tx - mobileTx))} up"
+    @SuppressLint("MissingPermission")
+    @Suppress("DEPRECATION") // The networkType overload is the only one that works on API 30.
+    private fun usageToday(): Map<String, String> {
+        if (!hasUsageAccess(context)) return emptyMap()
+        val manager = context.getSystemService(Context.NETWORK_STATS_SERVICE) as NetworkStatsManager
+        val start = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val end = System.currentTimeMillis()
+
+        fun read(type: Int): String? = try {
+            val b = manager.querySummaryForDevice(type, null, start, end)
+            "${formatBytes(b.rxBytes)} down / ${formatBytes(b.txBytes)} up"
+        } catch (e: Exception) {
+            null // e.g. no SIM, or the platform refused the query
         }
-        return out
+
+        return buildMap {
+            read(ConnectivityManager.TYPE_WIFI)?.let { put("Wi-Fi today", it) }
+            read(ConnectivityManager.TYPE_MOBILE)?.let { put("Mobile today", it) }
+        }
     }
 
     /** Auto-scaled size: "512 B", "38.4 KB", "2.1 MB" or "1.3 GB". */

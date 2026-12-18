@@ -11,6 +11,6 @@ fun allModules(context: Context): List<StatModule> {
         RamModule(appContext),
         StorageModule(),
         BatteryModule(appContext),
-        NetworkModule(),
+        NetworkModule(appContext),
     )
 }

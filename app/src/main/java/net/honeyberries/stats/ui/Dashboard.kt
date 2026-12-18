@@ -23,6 +23,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.compose.material3.Button
+import androidx.compose.ui.platform.LocalContext
+import net.honeyberries.stats.modules.hasUsageAccess
 import net.honeyberries.stats.settings.DisplayStyle
 import net.honeyberries.stats.settings.moduleTitle
 
@@ -136,6 +142,9 @@ fun ModuleDetailScreen(state: ModuleUiState?) {
             }
         }
 
+        // Network: Wi-Fi / mobile totals need the user to grant "Usage access" once.
+        if (state.id == "network") UsageAccessCard(accent, sample?.timestampMs)
+
         // Average / min / max over the recent history window (60 samples).
         if (state.history.size >= 2 && sample != null) {
             StatCard {
@@ -201,5 +210,27 @@ private fun StatsRows(prefix: String, values: List<Double>, unit: String, accent
                 color = accent,
             )
         }
+    }
+}
+
+/** Asks for Usage access. Hidden once granted (sampleTime changes with each sample, which re-runs this check). */
+@Composable
+private fun UsageAccessCard(accent: androidx.compose.ui.graphics.Color, @Suppress("UNUSED_PARAMETER") sampleTime: Long?) {
+    val context = LocalContext.current
+    if (hasUsageAccess(context)) return
+    StatCard {
+        Text("Wi-Fi and mobile data", style = MaterialTheme.typography.titleMedium, color = accent)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Allow Usage access to see today's Wi-Fi and mobile totals.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = {
+            context.startActivity(
+                Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:${context.packageName}"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }) { Text("Grant access") }
     }
 }
