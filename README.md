@@ -1,5 +1,11 @@
 # Stats for Android
 
+[![Build](https://img.shields.io/github/actions/workflow/status/HoneyBerries/android-stats/build.yml?branch=main&label=build&logo=github)](https://github.com/HoneyBerries/android-stats/actions)
+[![Release](https://img.shields.io/github/v/release/HoneyBerries/android-stats?color=brightgreen&logo=github)](https://github.com/HoneyBerries/android-stats/releases)
+[![License](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
+[![Android](https://img.shields.io/badge/Android-11%2B-3DDC84?logo=android&logoColor=white)](https://developer.android.com/about/versions/11)
+[![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/)
+
 A system monitor for Android that shows CPU, memory, storage, battery and network activity at a glance. Modules are configurable, colour-coded by severity, and available in the app, a live notification and home-screen widgets.
 
 It requires **no root and no Shizuku**. All data comes from standard Android APIs.
@@ -29,6 +35,10 @@ Whether frequency files are readable varies by device. Where they are not, the C
 
 - Android 11 (API 30) or newer
 - To build: Android Studio (current stable) or the Android SDK, with JDK 17 or newer
+
+## Download
+
+Grab the latest APK from the [Releases page](https://github.com/HoneyBerries/android-stats/releases). A release is published automatically whenever `versionName` in `app/build.gradle.kts` changes on `main`.
 
 ## Build and install
 
