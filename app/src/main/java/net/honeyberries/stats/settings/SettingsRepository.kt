@@ -24,6 +24,17 @@ enum class DisplayStyle(val label: String) {
 /** Light / dark / follow the phone. */
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
+/** Colour palette choices. WALLPAPER uses Android 12+ dynamic colour from the home screen wallpaper. */
+enum class Palette(val label: String) {
+    INDIGO("Indigo"),
+    OCEAN("Ocean"),
+    FOREST("Forest"),
+    SUNSET("Sunset"),
+    ROSE("Rose"),
+    GRAPHITE("Graphite"),
+    WALLPAPER("Wallpaper"),
+}
+
 /** Every module id the app knows about, in the default order. */
 val ALL_MODULE_IDS = listOf("cpu", "ram", "storage", "battery", "network")
 
@@ -55,6 +66,7 @@ data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     /** Show a live stats notification (foreground service). */
     val notificationEnabled: Boolean = false,
+    val palette: Palette = Palette.INDIGO,
 ) {
     fun styleFor(id: String): DisplayStyle = styles[id] ?: defaultStyle(id)
 
@@ -71,6 +83,7 @@ class SettingsRepository(private val context: Context) {
     private val orderKey = stringPreferencesKey("module_order")      // "cpu,ram,storage"
     private val intervalKey = longPreferencesKey("interval_ms")
     private val themeKey = stringPreferencesKey("theme_mode")
+    private val paletteKey = stringPreferencesKey("palette")
     private val notifKey = booleanPreferencesKey("notification_enabled")
     private fun styleKey(id: String) = stringPreferencesKey("style_$id")
 
@@ -92,7 +105,9 @@ class SettingsRepository(private val context: Context) {
 
         val theme = ThemeMode.entries.firstOrNull { it.name == prefs[themeKey] } ?: ThemeMode.SYSTEM
 
-        AppSettings(enabled, order, interval, styles, theme, prefs[notifKey] ?: false)
+        val palette = Palette.entries.firstOrNull { it.name == prefs[paletteKey] } ?: Palette.INDIGO
+
+        AppSettings(enabled, order, interval, styles, theme, prefs[notifKey] ?: false, palette)
     }
 
     suspend fun setModuleEnabled(id: String, enabled: Boolean) {
@@ -121,5 +136,9 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setThemeMode(mode: ThemeMode) {
         context.statsDataStore.edit { it[themeKey] = mode.name }
+    }
+
+    suspend fun setPalette(palette: Palette) {
+        context.statsDataStore.edit { it[paletteKey] = palette.name }
     }
 }

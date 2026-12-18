@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.filled.Widgets
 import net.honeyberries.stats.service.StatsService
 import net.honeyberries.stats.widget.StatsWidgetReceiver
@@ -43,9 +44,28 @@ import kotlinx.coroutines.launch
 import net.honeyberries.stats.settings.AppSettings
 import net.honeyberries.stats.settings.DisplayStyle
 import net.honeyberries.stats.settings.INTERVAL_CHOICES
+import net.honeyberries.stats.settings.Palette
+import net.honeyberries.stats.ui.theme.paletteColors
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import net.honeyberries.stats.settings.SettingsRepository
 import net.honeyberries.stats.settings.ThemeMode
 import net.honeyberries.stats.settings.moduleTitle
+
+/** Small coloured heading above each group of settings. */
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text.uppercase(),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        letterSpacing = 1.sp,
+        modifier = Modifier.padding(start = 4.dp, top = 8.dp),
+    )
+}
 
 /** Settings page. The app bar (title and back arrow) is drawn by MainActivity. */
 @Composable
@@ -79,9 +99,9 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository, onOpenProbe:
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // --- Modules: toggle, reorder, style ---
-        Text("Modules", style = MaterialTheme.typography.titleMedium)
+        SectionLabel("Modules")
         settings.order.forEachIndexed { index, id ->
-            StatCard {
+            StatCard(accent = if (id in settings.enabledIds) accentColor(id) else null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     ModuleIconBubble(moduleIcon(id), accentColor(id))
                     Spacer(Modifier.width(12.dp))
@@ -115,7 +135,7 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository, onOpenProbe:
         }
 
         // --- Live notification ---
-        Text("Live notification", style = MaterialTheme.typography.titleMedium)
+        SectionLabel("Live notification")
         StatCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -147,7 +167,7 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository, onOpenProbe:
         // --- Home-screen widget ---
         val widgetManager = remember { AppWidgetManager.getInstance(context) }
         if (widgetManager.isRequestPinAppWidgetSupported) {
-            StatCard(onClick = {
+            StatCard(accent = MaterialTheme.colorScheme.primary, onClick = {
                 widgetManager.requestPinAppWidget(
                     ComponentName(context, StatsWidgetReceiver::class.java), null, null,
                 )
@@ -169,7 +189,7 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository, onOpenProbe:
         }
 
         // --- Update interval ---
-        Text("Update interval", style = MaterialTheme.typography.titleMedium)
+        SectionLabel("Update interval")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             INTERVAL_CHOICES.forEach { ms ->
                 FilterChip(
@@ -180,8 +200,29 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository, onOpenProbe:
             }
         }
 
+        // --- Colour palette ---
+        SectionLabel("Palette")
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Palette.entries.forEach { palette ->
+                FilterChip(
+                    selected = settings.palette == palette,
+                    onClick = { scope.launch { repo.setPalette(palette) } },
+                    label = { Text(palette.label) },
+                    leadingIcon = {
+                        // Little colour dot previewing the palette (Wallpaper has no fixed colour).
+                        val dot = if (palette == Palette.WALLPAPER) MaterialTheme.colorScheme.outline
+                        else paletteColors(palette).primaryLight
+                        Box(Modifier.size(14.dp).clip(CircleShape).background(dot))
+                    },
+                )
+            }
+        }
+
         // --- Theme ---
-        Text("Theme", style = MaterialTheme.typography.titleMedium)
+        SectionLabel("Theme")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ThemeMode.values().forEach { mode ->
                 FilterChip(
@@ -193,8 +234,8 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository, onOpenProbe:
         }
 
         // --- Device support (opens the probe page) ---
-        Text("Device", style = MaterialTheme.typography.titleMedium)
-        StatCard(onClick = onOpenProbe) {
+        SectionLabel("Device")
+        StatCard(accent = MaterialTheme.colorScheme.tertiary, onClick = onOpenProbe) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ModuleIconBubble(Icons.Filled.Info, MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(12.dp))
