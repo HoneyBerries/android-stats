@@ -13,8 +13,8 @@ android {
         applicationId = "net.honeyberries.stats"
         minSdk = 30
         targetSdk = 37
-        versionCode = 123
-        versionName = "1.2.3"
+        versionCode = 130
+        versionName = "1.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
