@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -255,6 +256,7 @@ fun StyledValue(state: ModuleUiState, style: DisplayStyle, compact: Boolean, mod
                 state.history, sample.unit, color,
                 Modifier.fillMaxWidth().height(if (compact) 56.dp else 160.dp),
                 showAxisLabels = !compact,
+                decorative = compact,
             )
         }
 
@@ -389,6 +391,7 @@ fun Tachometer(fraction: Float, moduleId: String, modifier: Modifier = Modifier)
  * @param modifier optional modifier applied to the chart. Set its height here.
  * @param showAxisLabels true to show the top and bottom labels, false to hide them
  * (used on the small Overview cards).
+ * @param decorative true to hide the chart from TalkBack (its parent already describes it).
  */
 @Composable
 fun LineChart(
@@ -397,6 +400,7 @@ fun LineChart(
     color: Color,
     modifier: Modifier = Modifier,
     showAxisLabels: Boolean = true,
+    decorative: Boolean = false,
 ) {
     val grid = MaterialTheme.colorScheme.surfaceVariant
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -409,8 +413,18 @@ fun LineChart(
         else -> maxOf(hi, 1e-9)
     }
     val flat = !fixedScale && hi - lo < 1e-9
-    val description = "History chart, min ${formatWithUnit(lo, unit)}, max ${formatWithUnit(hi, unit)}"
-    Box(modifier.semantics { contentDescription = description }) {
+    val description = if (values.isEmpty()) {
+        "History chart, no data yet"
+    } else {
+        "History chart, min ${formatWithUnit(lo, unit)}, max ${formatWithUnit(hi, unit)}"
+    }
+    Box(
+        modifier.semantics {
+            contentDescription = description
+            // The compact Overview card already announces its value, so hide the chart there.
+            if (decorative) hideFromAccessibility()
+        },
+    ) {
         Canvas(Modifier.fillMaxSize()) {
             // Baseline so the chart area is visible even before data arrives.
             drawLine(grid, Offset(0f, size.height), Offset(size.width, size.height), strokeWidth = 2f)

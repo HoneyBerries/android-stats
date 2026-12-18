@@ -64,8 +64,11 @@ fun ProbeScreen(onBack: () -> Unit) {
     // File reads happen on the IO thread, never the main thread.
     LaunchedEffect(runCount) {
         running = true
-        results = withContext(Dispatchers.IO) { runProbe(context) }
-        running = false
+        try {
+            results = withContext(Dispatchers.IO) { runProbe(context) }
+        } finally {
+            running = false
+        }
     }
 
     Column(Modifier.fillMaxSize()) {

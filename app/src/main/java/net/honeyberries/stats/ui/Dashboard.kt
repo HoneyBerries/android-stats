@@ -86,7 +86,9 @@ fun OverviewScreen(states: List<ModuleUiState>, onOpen: (String) -> Unit) {
 private fun ModuleCard(state: ModuleUiState, onClick: () -> Unit) {
     // Merge the card's children into one TalkBack node, so it reads e.g. "CPU, 43%".
     val sample = state.sample
-    val valueText = sample?.value?.let { formatWithUnit(it, sample.unit) } ?: "not available"
+    // A missing value with no "status" means the module is still measuring (see StyledValue).
+    val valueText = sample?.value?.let { formatWithUnit(it, sample.unit) }
+        ?: if (sample != null && "status" !in sample.details) "measuring" else "not available"
     val description = "${moduleTitle(state.id)}, $valueText"
     StatCard(
         modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = description },
