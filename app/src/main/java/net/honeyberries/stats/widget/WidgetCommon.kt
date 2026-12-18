@@ -160,18 +160,12 @@ fun severity(moduleId: String, percent: Double): Color =
     }
 
 /**
- * Formats a data rate in a readable unit (B/s, KB/s or MB/s).
+ * Formats a data rate in a readable unit. Delegates to the shared [net.honeyberries.stats.core.formatRate].
  *
  * @param bytesPerSecond The rate in bytes per second.
  * @return The rate as text, such as "1.5 MB/s".
  */
-fun formatRate(bytesPerSecond: Double): String = when {
-    bytesPerSecond >= 1024.0 * 1024.0 ->
-        String.format(Locale.US, "%.1f MB/s", bytesPerSecond / (1024.0 * 1024.0))
-    bytesPerSecond >= 1024.0 ->
-        String.format(Locale.US, "%.1f KB/s", bytesPerSecond / 1024.0)
-    else -> "${bytesPerSecond.roundToInt()} B/s"
-}
+fun formatRate(bytesPerSecond: Double): String = net.honeyberries.stats.core.formatRate(bytesPerSecond)
 
 // ---- Size tiers ----
 

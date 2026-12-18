@@ -57,22 +57,12 @@ fun formatValue(v: Double): String =
     if (abs(v) >= 100) String.format(Locale.US, "%.0f", v) else String.format(Locale.US, "%.1f", v)
 
 /**
- * Formats a data rate, picking the unit that fits best.
- * Examples: "0 B/s", "512 B/s", "12.3 KB/s", "4.5 MB/s".
+ * Formats a data rate. Delegates to the shared [net.honeyberries.stats.core.formatRate].
  *
  * @param bytesPerSec the rate in bytes per second.
  * @return the rate as text with its unit.
  */
-fun formatRate(bytesPerSec: Double): String {
-    val b = abs(bytesPerSec)
-    return when {
-        b < 1.0 -> "0 B/s"
-        b < 1024.0 -> "${b.roundToInt()} B/s"
-        b < 1024.0 * 1024 -> String.format(Locale.US, "%.1f KB/s", b / 1024.0)
-        b < 1024.0 * 1024 * 1024 -> String.format(Locale.US, "%.1f MB/s", b / (1024.0 * 1024))
-        else -> String.format(Locale.US, "%.1f GB/s", b / (1024.0 * 1024 * 1024))
-    }
-}
+fun formatRate(bytesPerSec: Double): String = net.honeyberries.stats.core.formatRate(bytesPerSec)
 
 /**
  * Formats a value together with its unit. This is the one formatter used for

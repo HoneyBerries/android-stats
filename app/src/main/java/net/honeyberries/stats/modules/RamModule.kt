@@ -4,12 +4,12 @@ import android.app.ActivityManager
 import android.content.Context
 import net.honeyberries.stats.core.Sample
 import net.honeyberries.stats.core.StatModule
+import net.honeyberries.stats.core.formatGb
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
-import java.util.Locale
 
 /**
  * Reports how much RAM is in use, as a percentage of total memory.
@@ -41,8 +41,8 @@ class RamModule(private val context: Context) : StatModule {
                     value = used,
                     unit = "%",
                     details = mapOf(
-                        "Memory" to "${formatGb(usedBytes)} used of ${formatGb(info.totalMem)}",
-                        "Available" to formatGb(info.availMem),
+                        "Memory" to "${formatGb(usedBytes, 10.0)} used of ${formatGb(info.totalMem, 10.0)}",
+                        "Available" to formatGb(info.availMem, 10.0),
                         "Low memory" to info.lowMemory.toString(),
                     ),
                 )
@@ -51,19 +51,4 @@ class RamModule(private val context: Context) : StatModule {
         }
     }.flowOn(Dispatchers.IO)
 
-    /**
-     * Formats a byte count in binary gigabytes: one decimal below 10 GB, whole numbers from 10 GB up.
-     *
-     * @param bytes The size in bytes.
-     * @return The size as text, e.g. "3.5 GB" or "12 GB".
-     */
-    private fun formatGb(bytes: Long): String {
-        val gb = bytes / GB
-        return if (gb >= 10.0) String.format(Locale.US, "%.0f GB", gb)
-        else String.format(Locale.US, "%.1f GB", gb)
-    }
-
-    private companion object {
-        const val GB = 1024.0 * 1024.0 * 1024.0
-    }
 }

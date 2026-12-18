@@ -4,12 +4,12 @@ import android.os.Environment
 import android.os.StatFs
 import net.honeyberries.stats.core.Sample
 import net.honeyberries.stats.core.StatModule
+import net.honeyberries.stats.core.formatGb
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
-import java.util.Locale
 
 /** Reports how full the internal (data) storage is, as a percentage of total space. */
 class StorageModule : StatModule {
@@ -23,7 +23,6 @@ class StorageModule : StatModule {
      * @return A flow of samples with used percentage and free/total space details.
      */
     override fun samples(intervalMs: Long): Flow<Sample> = flow {
-        val gb = 1024.0 * 1024.0 * 1024.0
         while (true) {
             val sample = try {
                 val stat = StatFs(Environment.getDataDirectory().path)
@@ -33,7 +32,7 @@ class StorageModule : StatModule {
                 Sample(
                     System.currentTimeMillis(), used, "%",
                     mapOf(
-                        "Space" to "${formatGb(free / gb)} free of ${formatGb(total / gb)}",
+                        "Space" to "${formatGb(free, 100.0)} free of ${formatGb(total, 100.0)}",
                     ),
                 )
             } catch (e: Exception) {
@@ -44,13 +43,4 @@ class StorageModule : StatModule {
         }
     }.flowOn(Dispatchers.IO)
 
-    /**
-     * Formats a size in gigabytes: one decimal for small sizes, whole numbers from 100 GB up.
-     *
-     * @param gb The size in gigabytes.
-     * @return The size as text, e.g. "56.2 GB" or "128 GB".
-     */
-    private fun formatGb(gb: Double): String =
-        if (gb >= 100.0) String.format(Locale.US, "%.0f GB", gb)
-        else String.format(Locale.US, "%.1f GB", gb)
 }

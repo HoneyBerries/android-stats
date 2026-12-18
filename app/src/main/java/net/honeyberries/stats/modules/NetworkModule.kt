@@ -10,13 +10,14 @@ import android.os.Process
 import android.os.SystemClock
 import net.honeyberries.stats.core.Sample
 import net.honeyberries.stats.core.StatModule
+import net.honeyberries.stats.core.formatBytes
+import net.honeyberries.stats.core.formatRate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import java.util.Calendar
-import java.util.Locale
 
 /**
  * Checks whether the user has granted "Usage access", which the network history queries need.
@@ -161,28 +162,4 @@ class NetworkModule(private val context: Context) : StatModule {
         }
     }
 
-    /**
-     * Formats a byte count with the largest sensible unit, e.g. "512 B", "38.4 KB", "2.1 MB" or "1.25 GB".
-     *
-     * @param bytes The size in bytes.
-     * @return The human-readable size.
-     */
-    private fun formatBytes(bytes: Long): String = when {
-        bytes < 1024L -> "$bytes B"
-        bytes < 1024L * 1024 -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
-        bytes < 1024L * 1024 * 1024 -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024))
-        else -> String.format(Locale.US, "%.2f GB", bytes / (1024.0 * 1024 * 1024))
-    }
-
-    /**
-     * Formats a transfer speed with the largest sensible unit, e.g. "512 B/s", "38.4 KB/s" or "2.1 MB/s".
-     *
-     * @param bytesPerSec The speed in bytes per second.
-     * @return The human-readable speed.
-     */
-    private fun formatRate(bytesPerSec: Double): String = when {
-        bytesPerSec < 1024.0 -> String.format(Locale.US, "%.0f B/s", bytesPerSec)
-        bytesPerSec < 1024.0 * 1024.0 -> String.format(Locale.US, "%.1f KB/s", bytesPerSec / 1024.0)
-        else -> String.format(Locale.US, "%.1f MB/s", bytesPerSec / (1024.0 * 1024.0))
-    }
 }
