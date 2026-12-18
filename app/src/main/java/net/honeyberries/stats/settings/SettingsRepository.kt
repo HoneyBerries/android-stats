@@ -5,10 +5,13 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import java.io.IOException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 
 /** How a module's value is drawn on its card and detail page (named after the MacStats widget types). */
@@ -40,6 +43,17 @@ val ALL_MODULE_IDS = listOf("cpu", "ram", "storage", "battery", "network")
 
 /** Allowed refresh intervals (milliseconds). */
 val INTERVAL_CHOICES = listOf(1000L, 2000L, 5000L)
+
+/**
+ * Parses a comma-separated id list such as "cpu, ram" (as stored in DataStore).
+ * Blank entries and surrounding spaces are dropped.
+ *
+ * @param raw the stored string, or null if nothing was saved.
+ * @return the ids in order, an empty list for an empty string, or null when [raw] is null
+ *         (meaning "use the default").
+ */
+internal fun parseIdList(raw: String?): List<String>? =
+    raw?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }
 
 /**
  * Human-readable name for a module id, such as "cpu" becoming "CPU".
@@ -126,22 +140,21 @@ class SettingsRepository(private val context: Context) {
     private fun styleKey(id: String) = stringPreferencesKey("style_$id")
 
     /**
-     * Turns a comma-separated list such as "cpu,ram" into a list of ids, skipping blanks.
-     *
-     * @return the individual ids.
-     */
-    private fun String.toIdList(): List<String> = split(",").filter { it.isNotBlank() }
-
-    /**
      * A stream of the current settings. It emits again whenever any setting changes.
-     * Missing values fall back to the defaults.
+     * Missing values fall back to the defaults. A corrupt or unreadable prefs file is
+     * treated as empty instead of crashing every collector.
      */
-    val settings: Flow<AppSettings> = context.statsDataStore.data.map { prefs ->
+    val settings: Flow<AppSettings> = context.statsDataStore.data.catch { e ->
+        if (e is IOException) emit(emptyPreferences()) else throw e
+    }.map { prefs ->
         // Missing value = default (all enabled). An empty string means "none enabled".
-        val enabled = prefs[enabledKey]?.toIdList()?.toSet() ?: ALL_MODULE_IDS.toSet()
+        // Unknown ids (from older app versions) are dropped.
+        val enabled = (parseIdList(prefs[enabledKey]) ?: ALL_MODULE_IDS)
+            .filter { it in ALL_MODULE_IDS }.toSet()
 
-        // Saved order, plus any known ids missing from it.
-        val order = ((prefs[orderKey]?.toIdList() ?: emptyList()) + ALL_MODULE_IDS).distinct()
+        // Saved order, plus any known ids missing from it. Unknown ids are dropped.
+        val order = ((parseIdList(prefs[orderKey]) ?: emptyList()) + ALL_MODULE_IDS)
+            .distinct().filter { it in ALL_MODULE_IDS }
 
         val interval = prefs[intervalKey]?.takeIf { it in INTERVAL_CHOICES } ?: 2000L
 
@@ -165,7 +178,7 @@ class SettingsRepository(private val context: Context) {
      */
     suspend fun setModuleEnabled(id: String, enabled: Boolean) {
         context.statsDataStore.edit { prefs ->
-            val current = prefs[enabledKey]?.toIdList()?.toSet() ?: ALL_MODULE_IDS.toSet()
+            val current = parseIdList(prefs[enabledKey])?.toSet() ?: ALL_MODULE_IDS.toSet()
             val updated = if (enabled) current + id else current - id
             prefs[enabledKey] = updated.joinToString(",")
         }
