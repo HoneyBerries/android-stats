@@ -43,6 +43,7 @@ class NetworkModule : StatModule {
                         "Download" to formatRate(down),
                         "Upload" to formatRate(up),
                     ),
+                    extras = mapOf("upload" to up),
                 )
             }
             first = false

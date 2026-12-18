@@ -23,6 +23,12 @@ import net.honeyberries.stats.ui.ModuleUiState
 
 private const val HISTORY_SIZE = 60
 
+/**
+ * Process-wide history per module. It lives outside the flow so a restarted pipeline
+ * (e.g. a widget refresh when nothing else is collecting) keeps the graph instead of starting empty.
+ */
+private val savedStates = java.util.concurrent.ConcurrentHashMap<String, ModuleUiState>()
+
 /** Which modules to run and how often. Changing a style must NOT restart sampling. */
 private data class RunConfig(val ids: List<String>, val intervalMs: Long)
 
@@ -44,7 +50,8 @@ class SampleHub private constructor(context: Context) {
         if (chosen.isEmpty()) return flowOf(emptyList())
 
         val perModule: List<Flow<ModuleUiState>> = chosen.map { module ->
-            val start = ModuleUiState(module.id, module.title, null, emptyList(), DisplayStyle.TEXT)
+            val start = savedStates[module.id]
+                ?: ModuleUiState(module.id, module.title, null, emptyList(), DisplayStyle.TEXT)
             module.samples(config.intervalMs)
                 .catch { e ->
                     // A broken module shows "unavailable" instead of crashing the app.
@@ -53,7 +60,12 @@ class SampleHub private constructor(context: Context) {
                 .runningFold(start) { state, sample ->
                     val v = sample.value
                     val newHistory = if (v != null) (state.history + v).takeLast(HISTORY_SIZE) else state.history
-                    state.copy(sample = sample, history = newHistory)
+                    val newExtras = state.extraHistory.toMutableMap()
+                    for ((key, extra) in sample.extras) {
+                        newExtras[key] = ((newExtras[key] ?: emptyList()) + extra).takeLast(HISTORY_SIZE)
+                    }
+                    state.copy(sample = sample, history = newHistory, extraHistory = newExtras)
+                        .also { savedStates[module.id] = it }
                 }
         }
         return combine(perModule) { it.toList() }

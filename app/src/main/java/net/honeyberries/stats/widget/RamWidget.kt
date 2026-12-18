@@ -1,0 +1,81 @@
+package net.honeyberries.stats.widget
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.glance.GlanceModifier
+import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.layout.Column
+import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.height
+import androidx.glance.layout.padding
+import net.honeyberries.stats.ui.ModuleUiState
+import kotlin.math.roundToInt
+
+/**
+ * Memory widget: used-memory percent as a big number, a history graph, and detail rows
+ * (used, available, low-memory flag). Detail rows appear as the widget gets bigger.
+ */
+class RamWidget : ModuleWidget(moduleId = "ram", displayName = "Memory") {
+
+    @Composable
+    override fun Content(state: ModuleUiState, size: DpSize) {
+        val value = state.sample?.value
+        val details = state.sample?.details ?: emptyMap()
+        val tier = tierFor(size)
+
+        // Detail rows by size: none when small, used + available when medium,
+        // and the low-memory flag too when large.
+        val rows: List<Pair<String, String>> = buildList {
+            when (tier) {
+                WidgetTier.SMALL -> Unit
+                WidgetTier.MEDIUM -> {
+                    add("Used" to (details["Memory"] ?: "n/a"))
+                    add("Available" to (details["Available"] ?: "n/a"))
+                }
+                WidgetTier.LARGE -> {
+                    add("Used" to (details["Memory"] ?: "n/a"))
+                    add("Available" to (details["Available"] ?: "n/a"))
+                    // The sample stores "true" or "false" as text; show it as Yes or No.
+                    val low = details["Low memory"]
+                    add("Low memory" to when (low) {
+                        "true" -> "Yes"
+                        "false" -> "No"
+                        else -> "n/a"
+                    })
+                }
+            }
+        }
+
+        // No reading yet means grey, otherwise colour by how full memory is.
+        val color = if (value == null) NEUTRAL else severity("ram", value)
+
+        // Same layout maths as CpuWidget: header, spacer, graph, spacer, then one line per row.
+        val graphHeight = (size.height - 24.dp - 30.dp - (16.dp * rows.size) - 8.dp)
+            .coerceAtLeast(30.dp)
+
+        Column(modifier = GlanceModifier.fillMaxSize().padding(12.dp)) {
+            WidgetHeader(
+                title = "Memory",
+                valueText = value?.let { "${it.roundToInt()}%" } ?: "n/a",
+                valueColor = solid(color),
+            )
+            Spacer(GlanceModifier.height(4.dp))
+            GraphImage(
+                values = state.history,
+                color = color,
+                width = size.width - 24.dp,
+                height = graphHeight,
+                maxValue = 100.0,
+            )
+            if (rows.isNotEmpty()) Spacer(GlanceModifier.height(4.dp))
+            rows.forEach { (label, text) -> DetailRow(label, text) }
+        }
+    }
+}
+
+class RamWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = RamWidget()
+}

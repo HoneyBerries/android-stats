@@ -8,6 +8,8 @@ data class Sample(
     val value: Double?,
     val unit: String,
     val details: Map<String, String> = emptyMap(),
+    /** Extra numeric readings (e.g. "upload" in bytes/s) so widgets can graph them without parsing text. */
+    val extras: Map<String, Double> = emptyMap(),
 )
 
 /** A metric (CPU, RAM, battery...), mirroring a MacStats module. */

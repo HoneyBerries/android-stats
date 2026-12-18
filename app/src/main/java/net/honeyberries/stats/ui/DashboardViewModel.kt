@@ -18,6 +18,8 @@ data class ModuleUiState(
     val sample: Sample?,          // latest reading (null until the first one arrives)
     val history: List<Double>,    // recent non-null values, oldest first
     val style: DisplayStyle,
+    /** Recent values of [Sample.extras] by key (e.g. "upload"), oldest first. */
+    val extraHistory: Map<String, List<Double>> = emptyMap(),
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)

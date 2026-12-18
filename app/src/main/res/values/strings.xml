@@ -1,4 +1,9 @@
 <resources>
     <string name="app_name">Stats</string>
-    <string name="widget_description">Live CPU, memory, battery and network stats</string>
+    <string name="widget_description">Summary of CPU, memory, storage, battery and network</string>
+    <string name="widget_cpu_description">CPU clock position with a history graph and per-cluster clocks</string>
+    <string name="widget_ram_description">Memory use with a history graph, available memory and low-memory state</string>
+    <string name="widget_network_description">Download and upload speed with a two-line history graph</string>
+    <string name="widget_storage_description">Storage used as a ring gauge with free space</string>
+    <string name="widget_battery_description">Battery level with charging state, temperature and health</string>
 </resources>

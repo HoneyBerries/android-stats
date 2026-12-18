@@ -87,10 +87,10 @@ class SettingsRepository(private val context: Context) {
 
         val styles = ALL_MODULE_IDS.associateWith { id ->
             val saved = prefs[styleKey(id)]
-            DisplayStyle.values().firstOrNull { it.name == saved } ?: defaultStyle(id)
+            DisplayStyle.entries.firstOrNull { it.name == saved } ?: defaultStyle(id)
         }
 
-        val theme = ThemeMode.values().firstOrNull { it.name == prefs[themeKey] } ?: ThemeMode.SYSTEM
+        val theme = ThemeMode.entries.firstOrNull { it.name == prefs[themeKey] } ?: ThemeMode.SYSTEM
 
         AppSettings(enabled, order, interval, styles, theme, prefs[notifKey] ?: false)
     }
