@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
+import android.os.Build
 import android.os.HardwarePropertiesManager
 import android.os.PowerManager
 import java.io.File
@@ -88,6 +89,27 @@ fun runProbe(context: Context): List<ProbeResult> {
         val v = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
         if (v == Int.MIN_VALUE) throw IllegalStateException("unsupported (MIN_VALUE)") else "$v uAh"
     }
+
+    // Battery health: the sources BatteryModule uses for cycles, wear and age.
+    results += api("Battery EXTRA_CYCLE_COUNT (API 34+)") {
+        if (Build.VERSION.SDK_INT < 34) throw IllegalStateException("needs Android 14")
+        val intent: Intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            ?: throw IllegalStateException("no sticky battery intent")
+        val c = intent.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT, -1)
+        if (c < 0) throw IllegalStateException("extra missing") else "$c cycles"
+    }
+    results += api("BATTERY_PROPERTY_ENERGY_COUNTER") {
+        val v = bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_ENERGY_COUNTER)
+        if (v == Long.MIN_VALUE) throw IllegalStateException("unsupported (MIN_VALUE)") else "$v nWh"
+    }
+    results += api("PowerProfile.getBatteryCapacity (design capacity, reflection)") {
+        val cls = Class.forName("com.android.internal.os.PowerProfile")
+        val profile = cls.getConstructor(Context::class.java).newInstance(context)
+        "${cls.getMethod("getBatteryCapacity").invoke(profile)} mAh"
+    }
+    listOf(
+        "charge_full", "charge_full_design", "cycle_count", "manufacturing_date", "first_usage_date"
+    ).forEach { results += readFile("/sys/class/power_supply/battery/$it") }
 
     // HardwarePropertiesManager: expected to throw SecurityException for normal apps
     val hpm = context.getSystemService(Context.HARDWARE_PROPERTIES_SERVICE) as? HardwarePropertiesManager
