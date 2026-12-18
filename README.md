@@ -57,6 +57,19 @@ You need Android 11 or newer (API 30).
 - Open the project folder and let Gradle sync, or run `./gradlew :app:assembleDebug`.
 - Kotlin, Jetpack Compose (Material 3) and Jetpack Glance for the widget.
 
+### Everyday commands
+
+```bash
+./gradlew :app:assembleDebug     # compile and package -> app/build/outputs/apk/debug/app-debug.apk
+./gradlew clean                  # delete build output (use when builds act weird)
+./gradlew tasks                  # list every available task
+adb devices                      # list connected phones and emulators
+adb install -r app/build/outputs/apk/debug/app-debug.apk   # install (-r replaces an existing install)
+adb logcat -d -s AndroidRuntime:E                          # show crash logs
+```
+
+`:app:assembleDebug` means the `assembleDebug` task in the `app` module. A debug build is signed with an auto-generated debug key, so it is fine for testing but not for publishing.
+
 ## How it's organised
 
 - `core/` holds the module interface and `SampleHub`, a single shared sampler that the app, the notification and the widget all read from.
