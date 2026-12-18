@@ -31,6 +31,18 @@ class CpuModule : StatModule {
     override val title = "CPU"
 
     /**
+     * Core numbers to scan. availableProcessors() counts only online cores, so a hot-plugged core
+     * that is switched off would disappear and shift the cluster labels. The kernel lists every
+     * possible core in /sys/devices/system/cpu/possible, so that is read first. The list never
+     * changes while the app runs, so it is read once.
+     */
+    private val coreIndices: List<Int> by lazy {
+        listOf("possible", "present")
+            .firstNotNullOfOrNull { readCpuList("$CPU_ROOT/$it") }
+            ?: (0 until Runtime.getRuntime().availableProcessors()).toList()
+    }
+
+    /**
      * Emits a CPU clock-position sample every [intervalMs] milliseconds while collected.
      *
      * @param intervalMs Time between samples, in milliseconds.
@@ -73,7 +85,7 @@ class CpuModule : StatModule {
         val now = System.currentTimeMillis()
         if (FORCE_UNAVAILABLE) return unavailable(now)
 
-        val cores = (0 until Runtime.getRuntime().availableProcessors()).map { readCore(it) }
+        val cores = coreIndices.map { readCore(it) }
         val readable = cores.filter { it.curKhz != null }
         if (readable.isEmpty()) return unavailable(now)
 
@@ -99,7 +111,7 @@ class CpuModule : StatModule {
             details["cpu${core.index}"] = formatMhz(core.curKhz!! / 1000.0)
         }
 
-        val positions = cores.mapNotNull { positionOf(it) }
+        val positions = cores.mapNotNull { clockPosition(it.curKhz, it.minKhz, it.maxKhz) }
         if (positions.isEmpty()) {
             // Current clocks are readable, but no core has a usable max frequency to scale against.
             details["status"] = STATUS_NO_MAX
@@ -112,7 +124,8 @@ class CpuModule : StatModule {
      * Reads the current, min and max clock speeds of one core from sysfs.
      *
      * @param index The core number, such as 0 for "cpu0".
-     * @return The core's readings. Fields that cannot be read are null.
+     * @return The core's readings. Fields that cannot be read are null. An offline core has no
+     *   cpufreq files, so its current clock is null and it is skipped as unreadable.
      */
     private fun readCore(index: Int): CoreReading {
         val base = "$CPU_ROOT/cpu$index/cpufreq"
@@ -122,21 +135,6 @@ class CpuModule : StatModule {
             minKhz = readKhz("$base/cpuinfo_min_freq") ?: readKhz("$base/scaling_min_freq"),
             maxKhz = readKhz("$base/cpuinfo_max_freq") ?: readKhz("$base/scaling_max_freq"),
         )
-    }
-
-    /**
-     * Where the core sits between its min and max clock, 0.0 to 1.0. Returns null when the
-     * current or max frequency is unknown.
-     *
-     * @param core The core's clock readings.
-     * @return The clock position as a fraction from 0.0 to 1.0, or null if it cannot be computed.
-     */
-    private fun positionOf(core: CoreReading): Double? {
-        val cur = core.curKhz ?: return null
-        val max = core.maxKhz ?: return null
-        val min = core.minKhz ?: 0.0
-        val fraction = if (max > min) (cur - min) / (max - min) else cur / max
-        return fraction.coerceIn(0.0, 1.0)
     }
 
     /**
@@ -160,29 +158,83 @@ class CpuModule : StatModule {
      */
     private fun unavailable(now: Long = System.currentTimeMillis()): Sample =
         Sample(now, null, UNIT, mapOf("status" to STATUS_UNAVAILABLE))
+}
 
-    /**
-     * Formats a clock speed, in GHz from 1000 MHz up and in MHz below that.
-     *
-     * @param mhz The clock speed in megahertz.
-     * @return The formatted speed, e.g. "2.40 GHz" or "780 MHz".
-     */
-    private fun formatMhz(mhz: Double): String =
-        if (mhz >= 1000.0) String.format(Locale.US, "%.2f GHz", mhz / 1000.0)
-        else "${mhz.roundToInt()} MHz"
+/**
+ * Reads a kernel CPU list file such as /sys/devices/system/cpu/possible.
+ *
+ * @param path Full path of the sysfs file.
+ * @return The core numbers, or null when the file is missing or holds no cores.
+ */
+private fun readCpuList(path: String): List<Int>? = try {
+    parseCpuList(File(path).readText()).takeIf { it.isNotEmpty() }
+} catch (e: Exception) {
+    null
+}
 
-    /**
-     * Describes a group of cores in plain words.
-     *
-     * @param indices The core numbers in the group.
-     * @return "core 5" for one core, "cores 0-3" for a contiguous run, or an explicit list such as
-     *   "cores 0, 2, 5" otherwise.
-     */
-    private fun coreRange(indices: List<Int>): String {
-        val sorted = indices.sorted()
-        if (sorted.size == 1) return "core ${sorted[0]}"
-        val contiguous = sorted.last() - sorted.first() + 1 == sorted.size
-        return if (contiguous) "cores ${sorted.first()}-${sorted.last()}"
-        else "cores " + sorted.joinToString(", ")
+/**
+ * Parses the kernel's CPU list format, such as "0-3,5,7-8", into core numbers.
+ * Whitespace is ignored. Any malformed token makes the whole input invalid.
+ *
+ * @param text The list as read from sysfs.
+ * @return The sorted core numbers without duplicates, or an empty list if the text is garbage.
+ */
+internal fun parseCpuList(text: String): List<Int> {
+    val result = sortedSetOf<Int>()
+    for (token in text.filterNot { it.isWhitespace() }.split(',')) {
+        if (token.isEmpty()) continue
+        val bounds = token.split('-').map { it.toIntOrNull() ?: return emptyList() }
+        when (bounds.size) {
+            1 -> result.add(bounds[0])
+            2 -> {
+                if (bounds[0] > bounds[1]) return emptyList()
+                result.addAll(bounds[0]..bounds[1])
+            }
+            else -> return emptyList()
+        }
     }
+    return result.toList()
+}
+
+/**
+ * Where a core sits between its min and max clock, 0.0 to 1.0. The min defaults to 0 when it is
+ * unknown. When max is not above min, the position is the current clock divided by the max.
+ *
+ * @param curKhz Current clock speed in kHz, or null if unknown.
+ * @param minKhz Lowest clock speed in kHz, or null if unknown.
+ * @param maxKhz Highest clock speed in kHz, or null if unknown.
+ * @return The clock position from 0.0 to 1.0, or null if the current or max clock is unknown.
+ */
+internal fun clockPosition(curKhz: Double?, minKhz: Double?, maxKhz: Double?): Double? {
+    val cur = curKhz ?: return null
+    val max = maxKhz ?: return null
+    if (max <= 0.0) return null
+    val min = minKhz ?: 0.0
+    val fraction = if (max > min) (cur - min) / (max - min) else cur / max
+    return fraction.coerceIn(0.0, 1.0)
+}
+
+/**
+ * Formats a clock speed, in GHz from 1000 MHz up and in MHz below that.
+ *
+ * @param mhz The clock speed in megahertz.
+ * @return The formatted speed, e.g. "2.40 GHz" or "780 MHz".
+ */
+internal fun formatMhz(mhz: Double): String =
+    if (mhz >= 1000.0) String.format(Locale.US, "%.2f GHz", mhz / 1000.0)
+    else "${mhz.roundToInt()} MHz"
+
+/**
+ * Describes a group of cores in plain words.
+ *
+ * @param indices The core numbers in the group.
+ * @return "core 5" for one core, "cores 0-3" for a contiguous run, or an explicit list such as
+ *   "cores 0, 2, 5" otherwise.
+ */
+internal fun coreRange(indices: List<Int>): String {
+    val sorted = indices.sorted()
+    if (sorted.size == 1) return "core ${sorted[0]}"
+    val contiguous = sorted.last() - sorted.first() + 1 == sorted.size
+    return if (contiguous) "cores ${sorted.first()}-${sorted.last()}"
+    else "cores " + sorted.joinToString(", ")
 }
