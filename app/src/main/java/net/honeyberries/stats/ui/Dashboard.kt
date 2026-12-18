@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import net.honeyberries.stats.settings.DisplayStyle
@@ -30,13 +31,13 @@ import net.honeyberries.stats.settings.moduleTitle
 fun OverviewScreen(states: List<ModuleUiState>, onOpen: (String) -> Unit) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         if (states.isEmpty()) {
             Column(
                 Modifier.fillMaxWidth().padding(top = 48.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Icon(
                     Icons.Filled.Info,
@@ -60,9 +61,9 @@ fun OverviewScreen(states: List<ModuleUiState>, onOpen: (String) -> Unit) {
 /** Compact card on the Overview: icon, name, status dot, then the value. */
 @Composable
 private fun ModuleCard(state: ModuleUiState, onClick: () -> Unit) {
-    StatCard(onClick = onClick) {
+    StatCard(accent = accentColor(state.id), onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ModuleIconBubble(moduleIcon(state.id), accentColor(state.id))
+            ModuleIconBubble(moduleIcon(state.id), accentColor(state.id), size = 40.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -90,7 +91,7 @@ private fun ModuleCard(state: ModuleUiState, onClick: () -> Unit) {
 fun ModuleDetailScreen(state: ModuleUiState?) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         if (state == null) {
             Text("Loading...", style = MaterialTheme.typography.titleMedium)
@@ -99,9 +100,9 @@ fun ModuleDetailScreen(state: ModuleUiState?) {
         val accent = accentColor(state.id)
         val sample = state.sample
 
-        StatCard {
+        StatCard(accent = accent) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ModuleIconBubble(moduleIcon(state.id), accent, size = 44.dp)
+                ModuleIconBubble(moduleIcon(state.id), accent, size = 48.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -126,7 +127,7 @@ fun ModuleDetailScreen(state: ModuleUiState?) {
         // LINE style already includes the chart; otherwise add a history chart underneath.
         if (state.style != DisplayStyle.LINE && state.history.size >= 2 && sample != null) {
             StatCard {
-                Text("History", style = MaterialTheme.typography.titleMedium)
+                Text("History", style = MaterialTheme.typography.titleMedium, color = accent)
                 Spacer(Modifier.height(8.dp))
                 LineChart(
                     state.history, sample.unit, state.severity(),
@@ -139,7 +140,7 @@ fun ModuleDetailScreen(state: ModuleUiState?) {
         val details = sample?.details.orEmpty().filterKeys { it != "status" && it != "charging" }
         if (details.isNotEmpty()) {
             StatCard {
-                Text("Details", style = MaterialTheme.typography.titleMedium)
+                Text("Details", style = MaterialTheme.typography.titleMedium, color = accent)
                 Spacer(Modifier.height(8.dp))
                 details.forEach { (key, value) ->
                     Row(
@@ -151,7 +152,7 @@ fun ModuleDetailScreen(state: ModuleUiState?) {
                             Spacer(Modifier.width(10.dp))
                         }
                         Text(key.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                        Text(value, style = MaterialTheme.typography.bodyMedium)
+                        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }

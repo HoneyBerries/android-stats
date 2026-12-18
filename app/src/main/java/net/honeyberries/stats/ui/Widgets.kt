@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,8 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -98,7 +98,8 @@ fun ModuleUiState.severity(): Color {
 @Composable
 fun ModuleIconBubble(icon: ImageVector, tint: Color, size: Dp = 36.dp) {
     Box(
-        Modifier.size(size).clip(CircleShape).background(tint.copy(alpha = 0.15f)),
+        Modifier.size(size).clip(RoundedCornerShape(size * 0.34f))
+            .background(Brush.linearGradient(listOf(tint.copy(alpha = 0.32f), tint.copy(alpha = 0.12f)))),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(size * 0.55f))
@@ -111,17 +112,29 @@ fun StatusDot(color: Color, modifier: Modifier = Modifier) {
     Box(modifier.size(10.dp).clip(CircleShape).background(color))
 }
 
-/** Rounded surface card used for every module card, detail section and settings row. */
+/**
+ * Rounded card used for every module card, detail section and settings row.
+ * Pass [accent] to tint it: a soft diagonal gradient of that colour plus a faint border.
+ */
 @Composable
-fun StatCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
-    val base = modifier.fillMaxWidth()
-    Card(
-        modifier = if (onClick != null) base.clickable(onClick = onClick) else base,
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-    ) {
-        Column(Modifier.padding(16.dp)) { content() }
+fun StatCard(
+    modifier: Modifier = Modifier,
+    accent: Color? = null,
+    onClick: (() -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    val shape = RoundedCornerShape(28.dp)
+    val surface = MaterialTheme.colorScheme.surfaceContainer
+    val background = if (accent != null) {
+        Brush.linearGradient(listOf(accent.copy(alpha = 0.20f).compositeOver(surface), surface))
+    } else {
+        Brush.linearGradient(listOf(surface, surface))
     }
+    val border = accent?.copy(alpha = 0.25f) ?: MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+    val base = modifier.fillMaxWidth().clip(shape).background(background).border(1.dp, border, shape)
+    Column(
+        (if (onClick != null) base.clickable(onClick = onClick) else base).padding(18.dp),
+    ) { content() }
 }
 
 /** Shown when a module has no value on this device. */
@@ -175,7 +188,7 @@ fun StyledValue(state: ModuleUiState, style: DisplayStyle, compact: Boolean, mod
 
         DisplayStyle.BAR -> Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(valueText, style = bigStyle, color = color)
-            BarGauge(fraction, color, Modifier.fillMaxWidth().height(if (compact) 8.dp else 14.dp))
+            BarGauge(fraction, color, Modifier.fillMaxWidth().height(if (compact) 10.dp else 16.dp))
         }
 
         DisplayStyle.LINE -> Column(modifier = modifier.fillMaxWidth()) {
@@ -224,7 +237,10 @@ fun BarGauge(fraction: Float, color: Color, modifier: Modifier = Modifier) {
         val radius = CornerRadius(size.height / 2, size.height / 2)
         drawRoundRect(track, size = size, cornerRadius = radius)
         if (fraction > 0f) {
-            drawRoundRect(color, size = Size(size.width * fraction, size.height), cornerRadius = radius)
+            drawRoundRect(
+                Brush.horizontalGradient(listOf(color.copy(alpha = 0.6f), color)),
+                size = Size(size.width * fraction, size.height), cornerRadius = radius,
+            )
         }
     }
 }
@@ -341,7 +357,7 @@ fun LineChart(
                 ),
                 style = Fill,
             )
-            drawPath(path, color, style = Stroke(width = 4f, cap = StrokeCap.Round))
+            drawPath(path, color, style = Stroke(width = 6f, cap = StrokeCap.Round))
         }
         if (showAxisLabels && values.size >= 2) {
             val (topLabel, bottomLabel) = when (unit) {

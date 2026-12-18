@@ -23,6 +23,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -41,6 +48,7 @@ import net.honeyberries.stats.settings.AppSettings
 import net.honeyberries.stats.settings.SettingsRepository
 import net.honeyberries.stats.settings.ThemeMode
 import net.honeyberries.stats.settings.moduleTitle
+import net.honeyberries.stats.ui.accentColor
 import net.honeyberries.stats.ui.DashboardViewModel
 import net.honeyberries.stats.ui.ModuleDetailScreen
 import net.honeyberries.stats.service.StatsService
@@ -119,8 +127,16 @@ private fun MainScaffold(repo: SettingsRepository, settings: AppSettings) {
         else -> moduleTitle(current)
     }
 
+    // Soft colour wash at the top of every page: the current module's accent, or the brand colour.
+    val wash = if (current in enabled) accentColor(current) else MaterialTheme.colorScheme.primary
     Scaffold(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().background(
+            Brush.verticalGradient(
+                listOf(wash.copy(alpha = 0.22f), MaterialTheme.colorScheme.background),
+                endY = 900f,
+            ),
+        ),
+        containerColor = Color.Transparent,
         topBar = {
             // The probe page draws its own app bar.
             if (current != ROUTE_PROBE) {
@@ -134,12 +150,13 @@ private fun MainScaffold(repo: SettingsRepository, settings: AppSettings) {
             }
         },
         bottomBar = {
-            NavigationBar {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.92f)) {
                 NavigationBarItem(
                     selected = current == ROUTE_OVERVIEW,
                     onClick = { route = ROUTE_OVERVIEW },
                     icon = { Icon(Icons.Filled.Home, contentDescription = "Overview") },
                     label = { Text("Overview") },
+                    colors = navColors(MaterialTheme.colorScheme.primary),
                 )
                 barModules.forEach { id ->
                     NavigationBarItem(
@@ -147,6 +164,7 @@ private fun MainScaffold(repo: SettingsRepository, settings: AppSettings) {
                         onClick = { route = id },
                         icon = { Icon(moduleIcon(id), contentDescription = moduleTitle(id)) },
                         label = { Text(moduleTitle(id)) },
+                        colors = navColors(accentColor(id)),
                     )
                 }
             }
@@ -174,7 +192,8 @@ private fun StatsTopBar(
     onSettings: () -> Unit,
 ) {
     TopAppBar(
-        title = { Text(title) },
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+        title = { Text(title, fontWeight = FontWeight.Bold) },
         navigationIcon = {
             if (showBack) {
                 IconButton(onClick = onBack) {
@@ -191,3 +210,11 @@ private fun StatsTopBar(
         },
     )
 }
+
+/** Nav bar item colours: the selected icon sits in a pill tinted with the item's accent. */
+@Composable
+private fun navColors(accent: Color) = NavigationBarItemDefaults.colors(
+    selectedIconColor = accent,
+    selectedTextColor = accent,
+    indicatorColor = accent.copy(alpha = 0.2f),
+)
