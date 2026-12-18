@@ -1,5 +1,6 @@
 package net.honeyberries.stats.service
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -8,8 +9,10 @@ import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.IntentFilter
+import android.os.Build
 import android.os.PowerManager
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.IBinder
 import android.util.Log
@@ -21,15 +24,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import net.honeyberries.stats.MainActivity
 import net.honeyberries.stats.R
 import net.honeyberries.stats.widget.updateStatsWidgets
 import net.honeyberries.stats.core.SampleHub
+import net.honeyberries.stats.settings.AppSettings
 import net.honeyberries.stats.settings.SettingsRepository
 import net.honeyberries.stats.ui.ModuleUiState
 import net.honeyberries.stats.ui.formatWithUnit
+import kotlin.math.roundToInt
 
 /**
  * Keeps a live stats notification in the shade (our version of the MacStats menu bar).
@@ -42,6 +48,10 @@ class StatsService : Service() {
 
     /** The running sampling job, or null when sampling is paused (screen off). */
     private var job: Job? = null
+
+    /** Battery alerts that have fired and not re-armed yet (see [evaluateAlerts]). */
+    @Volatile
+    private var firedAlerts: Set<String> = emptySet()
 
     /**
      * This service is not bound to anything, so it always returns null.
@@ -97,8 +107,13 @@ class StatsService : Service() {
         if (job?.isActive == true) return
         job = scope.launch {
             var lastWidgetUpdate = 0L
-            SampleHub.get(this@StatsService).states.collect { states ->
+            // Combine with the settings so alert thresholds are read fresh whenever they change.
+            combine(
+                SampleHub.get(this@StatsService).states,
+                SettingsRepository(applicationContext).settings,
+            ) { states, settings -> states to settings }.collect { (states, settings) ->
                 if (states.all { it.sample == null }) return@collect
+                checkBatteryAlerts(states, settings)
                 val nm = getSystemService(NotificationManager::class.java)
                 nm.notify(NOTIFICATION_ID, build(summary(states), details(states)))
                 val now = System.currentTimeMillis()
@@ -213,6 +228,83 @@ class StatsService : Service() {
         return b.build()
     }
 
+    /**
+     * Evaluates the battery alert rules for the latest reading and posts any alerts that fire.
+     *
+     * @param states the current state of each enabled module (battery is read from here).
+     * @param settings the current settings, which hold the alert thresholds.
+     */
+    private fun checkBatteryAlerts(states: List<ModuleUiState>, settings: AppSettings) {
+        val battery = states.firstOrNull { it.id == "battery" }?.sample
+        val percent = battery?.value
+        val charging = battery?.extras?.get("charging") == 1.0
+        val (toPost, newFired) = evaluateAlerts(
+            percent, charging, settings.chargeLimitAlert, settings.lowBatteryAlert, firedAlerts,
+        )
+        firedAlerts = newFired
+        if (toPost.isNotEmpty() && percent != null) postAlerts(toPost, percent)
+    }
+
+    /**
+     * Posts one notification per fired alert. Skipped silently if the user has not allowed
+     * notifications (Android 13+ needs the POST_NOTIFICATIONS runtime permission).
+     *
+     * @param ids the alert ids from [evaluateAlerts].
+     * @param percent the battery level to show in the notification.
+     */
+    private fun postAlerts(ids: List<String>, percent: Double) {
+        val nm = getSystemService(NotificationManager::class.java)
+        if (!canPostAlerts(nm)) return
+        createAlertChannel(nm)
+        val open = PendingIntent.getActivity(
+            this, 1, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val level = "${percent.roundToInt()}%"
+        ids.forEach { id ->
+            val (notifId, text) = when (id) {
+                ALERT_CHARGE_LIMIT -> ALERT_CHARGE_ID to "Charged to your limit, you can unplug"
+                ALERT_LOW_BATTERY -> ALERT_LOW_BATTERY_ID to "Battery is running low, consider charging"
+                else -> return@forEach
+            }
+            val n = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_stats)
+                .setContentTitle("Battery $level")
+                .setContentText(text)
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .build()
+            nm.notify(notifId, n)
+        }
+    }
+
+    /**
+     * Whether this app may post notifications right now.
+     *
+     * @param nm the notification manager.
+     * @return true if notifications are enabled and, on Android 13+, the permission is granted.
+     */
+    private fun canPostAlerts(nm: NotificationManager): Boolean {
+        if (!nm.areNotificationsEnabled()) return false
+        // Before Android 13 the permission is not a runtime permission, so it is always allowed.
+        return Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    }
+
+    /**
+     * Creates the battery alerts notification channel if it does not exist yet.
+     *
+     * @param nm the notification manager.
+     */
+    private fun createAlertChannel(nm: NotificationManager) {
+        if (nm.getNotificationChannel(ALERT_CHANNEL_ID) == null) {
+            nm.createNotificationChannel(
+                NotificationChannel(ALERT_CHANNEL_ID, "Battery alerts", NotificationManager.IMPORTANCE_DEFAULT)
+                    .apply { description = "Tells you when the battery reaches your charge limit or runs low" },
+            )
+        }
+    }
+
     /** Creates the low-importance notification channel if it does not exist yet. */
     private fun createChannel() {
         val nm = getSystemService(NotificationManager::class.java)
@@ -229,6 +321,9 @@ class StatsService : Service() {
         private const val CHANNEL_ID = "live_stats"
         private const val NOTIFICATION_ID = 1
         private const val WIDGET_INTERVAL_MS = 30_000L
+        private const val ALERT_CHANNEL_ID = "alerts"
+        private const val ALERT_CHARGE_ID = 100
+        private const val ALERT_LOW_BATTERY_ID = 101
 
         /**
          * Starts the live stats service as a foreground service.
