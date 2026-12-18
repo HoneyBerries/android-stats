@@ -43,6 +43,18 @@
                 android:value="Shows live system stats in an ongoing notification" />
         </service>
 
+        <!-- Quick Settings tile that switches the live notification on and off. -->
+        <service
+            android:name=".tile.StatsTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_stat_stats"
+            android:label="Live stats"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <!-- Home-screen widgets: the summary (original receiver), then one per module -->
         <receiver
             android:name=".widget.StatsWidgetReceiver"
