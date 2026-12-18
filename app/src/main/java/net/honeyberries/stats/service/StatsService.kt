@@ -9,6 +9,7 @@ import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.IntentFilter
+import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
 import android.content.Intent
@@ -24,7 +25,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import net.honeyberries.stats.MainActivity
@@ -52,6 +52,10 @@ class StatsService : Service() {
     /** Battery alerts that have fired and not re-armed yet (see [evaluateAlerts]). */
     @Volatile
     private var firedAlerts: Set<String> = emptySet()
+
+    /** Latest settings, kept up to date by a collector in [registerBatteryAlerts]. Null until loaded. */
+    @Volatile
+    private var latestSettings: AppSettings? = null
 
     /**
      * This service is not bound to anything, so it always returns null.
@@ -97,6 +101,7 @@ class StatsService : Service() {
             }
         }
         registerScreenReceiver()
+        registerBatteryAlerts()
         // Only sample while the screen is on: an always-on monitor must not drain the battery.
         if (getSystemService(PowerManager::class.java).isInteractive) startCollecting() else stopCollecting()
         return START_STICKY
@@ -107,13 +112,10 @@ class StatsService : Service() {
         if (job?.isActive == true) return
         job = scope.launch {
             var lastWidgetUpdate = 0L
-            // Combine with the settings so alert thresholds are read fresh whenever they change.
-            combine(
-                SampleHub.get(this@StatsService).states,
-                SettingsRepository(applicationContext).settings,
-            ) { states, settings -> states to settings }.collect { (states, settings) ->
+            // Battery alerts are not evaluated here: they come from the battery broadcast
+            // (see registerBatteryAlerts), so they still work while the screen is off.
+            SampleHub.get(this@StatsService).states.collect { states ->
                 if (states.all { it.sample == null }) return@collect
-                checkBatteryAlerts(states, settings)
                 val nm = getSystemService(NotificationManager::class.java)
                 nm.notify(NOTIFICATION_ID, build(summary(states), details(states)))
                 val now = System.currentTimeMillis()
@@ -163,10 +165,64 @@ class StatsService : Service() {
         ContextCompat.registerReceiver(this, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
-    /** Unregisters the screen listener and cancels all background work. */
+    /** Listens for battery changes for the life of the service. Null until it is registered. */
+    private var batteryReceiver: BroadcastReceiver? = null
+
+    /**
+     * Registers the battery listener once, and starts keeping [latestSettings] up to date.
+     * This is a broadcast receiver, not a polling loop: Android wakes us only when the battery
+     * state changes, so alerts fire even while the screen is off and sampling is paused.
+     */
+    private fun registerBatteryAlerts() {
+        if (batteryReceiver != null) return
+        scope.launch {
+            SettingsRepository(applicationContext).settings.collect { latestSettings = it }
+        }
+        val receiver = object : BroadcastReceiver() {
+            /**
+             * Passes each battery broadcast to [onBatteryIntent].
+             *
+             * @param context the context the broadcast was received in.
+             * @param intent the ACTION_BATTERY_CHANGED broadcast.
+             */
+            override fun onReceive(context: Context, intent: Intent) = onBatteryIntent(intent)
+        }
+        batteryReceiver = receiver
+        val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+        // A dynamic receiver does not get the sticky battery intent through onReceive. Instead
+        // registerReceiver returns it right away (or null if there is none), so handle it here.
+        val sticky: Intent? = ContextCompat.registerReceiver(
+            this, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        sticky?.let { onBatteryIntent(it) }
+    }
+
+    /**
+     * Reads the level and charging state from a battery broadcast, evaluates the alert rules
+     * and posts any that fire. Missing extras give a null percent, so nothing is posted.
+     * Skipped until the settings have loaded, which is quick after the service starts.
+     *
+     * @param intent an ACTION_BATTERY_CHANGED intent (live or sticky).
+     */
+    private fun onBatteryIntent(intent: Intent) {
+        val settings = latestSettings ?: return
+        val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+        val percent = if (level >= 0 && scale > 0) level * 100.0 / scale else null
+        val charging = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+        val (toPost, newFired) = evaluateAlerts(
+            percent, charging, settings.chargeLimitAlert, settings.lowBatteryAlert, firedAlerts,
+        )
+        firedAlerts = newFired
+        if (toPost.isNotEmpty() && percent != null) postAlerts(toPost, percent)
+    }
+
+    /** Unregisters the screen and battery listeners and cancels all background work. */
     override fun onDestroy() {
         screenReceiver?.let { unregisterReceiver(it) }
         screenReceiver = null
+        batteryReceiver?.let { unregisterReceiver(it) }
+        batteryReceiver = null
         scope.cancel()
         super.onDestroy()
     }
@@ -226,23 +282,6 @@ class StatsService : Service() {
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
         if (big != null) b.setStyle(NotificationCompat.BigTextStyle().bigText(big))
         return b.build()
-    }
-
-    /**
-     * Evaluates the battery alert rules for the latest reading and posts any alerts that fire.
-     *
-     * @param states the current state of each enabled module (battery is read from here).
-     * @param settings the current settings, which hold the alert thresholds.
-     */
-    private fun checkBatteryAlerts(states: List<ModuleUiState>, settings: AppSettings) {
-        val battery = states.firstOrNull { it.id == "battery" }?.sample
-        val percent = battery?.value
-        val charging = battery?.extras?.get("charging") == 1.0
-        val (toPost, newFired) = evaluateAlerts(
-            percent, charging, settings.chargeLimitAlert, settings.lowBatteryAlert, firedAlerts,
-        )
-        firedAlerts = newFired
-        if (toPost.isNotEmpty() && percent != null) postAlerts(toPost, percent)
     }
 
     /**
