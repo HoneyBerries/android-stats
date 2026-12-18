@@ -30,8 +30,10 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withTimeoutOrNull
 import net.honeyberries.stats.core.SampleHub
+import net.honeyberries.stats.settings.SettingsRepository
 import net.honeyberries.stats.settings.moduleTitle
 import net.honeyberries.stats.ui.ModuleUiState
 import kotlin.math.roundToInt
@@ -61,12 +63,20 @@ class StatsWidget : GlanceAppWidget() {
             }
         } ?: emptyList()
 
+        // One repository for the widget; its settings flow emits again when the user changes them.
+        val repo = SettingsRepository(context.applicationContext)
+        val hiddenFlow = repo.settings.map { it.summaryHidden }
+
         provideContent {
             // Keep collecting so later readings replace the snapshot.
             val live by SampleHub.get(context).states.collectAsState(initial = snapshot)
+            // Module ids the user chose to hide from this widget (see SettingsScreen).
+            val hidden by hiddenFlow.collectAsState(initial = emptySet())
+            // Only the modules the user left visible; the rest are skipped here.
+            val shown = live.filter { it.id !in hidden }
             WidgetCard {
-                if (live.isEmpty()) WidgetMessage("Open Stats to set up")
-                else SummaryContent(live, LocalSize.current)
+                if (shown.isEmpty()) WidgetMessage("Open Stats to set up")
+                else SummaryContent(shown, LocalSize.current)
             }
         }
     }

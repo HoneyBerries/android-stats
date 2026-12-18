@@ -114,6 +114,7 @@ internal fun allowedStyles(id: String): List<DisplayStyle> =
  * @property palette the colour palette used throughout the app.
  * @property chargeLimitAlert battery percent above which to alert while charging (0 = off, else one of [CHARGE_LIMIT_OPTIONS]).
  * @property lowBatteryAlert battery percent below which to alert while discharging (0 = off, else one of [LOW_BATTERY_OPTIONS]).
+ * @property summaryHidden ids of modules that are left off the Summary home-screen widget (empty = show all).
  */
 data class AppSettings(
     val enabledIds: Set<String> = ALL_MODULE_IDS.toSet(),
@@ -125,6 +126,7 @@ data class AppSettings(
     val palette: Palette = Palette.INDIGO,
     val chargeLimitAlert: Int = 0,
     val lowBatteryAlert: Int = 0,
+    val summaryHidden: Set<String> = emptySet(),
 ) {
     /**
      * The style chosen for a module, or its default if none was chosen or the chosen style
@@ -162,6 +164,7 @@ class SettingsRepository(private val context: Context) {
     private val notifKey = booleanPreferencesKey("notification_enabled")
     private val chargeLimitKey = intPreferencesKey("charge_limit_alert")
     private val lowBatteryKey = intPreferencesKey("low_battery_alert")
+    private val summaryHiddenKey = stringPreferencesKey("summary_hidden") // "storage,thermal"
 
     /**
      * The storage key for one module's saved display style.
@@ -207,6 +210,10 @@ class SettingsRepository(private val context: Context) {
         val chargeLimit = prefs[chargeLimitKey]?.takeIf { it in CHARGE_LIMIT_OPTIONS } ?: 0
         val lowBattery = prefs[lowBatteryKey]?.takeIf { it in LOW_BATTERY_OPTIONS } ?: 0
 
+        // Modules hidden from the Summary widget. Missing = none hidden; unknown ids are dropped.
+        val summaryHidden = (parseIdList(prefs[summaryHiddenKey]) ?: emptyList())
+            .filter { it in ALL_MODULE_IDS }.toSet()
+
         AppSettings(
             enabledIds = enabled,
             order = order,
@@ -217,6 +224,7 @@ class SettingsRepository(private val context: Context) {
             palette = palette,
             chargeLimitAlert = chargeLimit,
             lowBatteryAlert = lowBattery,
+            summaryHidden = summaryHidden,
         )
     }
 
@@ -231,6 +239,22 @@ class SettingsRepository(private val context: Context) {
             val current = parseIdList(prefs[enabledKey])?.toSet() ?: ALL_MODULE_IDS.toSet()
             val updated = if (enabled) current + id else current - id
             prefs[enabledKey] = updated.joinToString(",")
+        }
+    }
+
+    /**
+     * Shows or hides one module on the Summary home-screen widget. Only the Summary widget is
+     * affected; the per-module widgets and the app's module list are not changed.
+     *
+     * @param id the module id.
+     * @param visible true to show the module on the Summary widget, false to hide it.
+     */
+    suspend fun setSummaryVisible(id: String, visible: Boolean) {
+        context.statsDataStore.edit { prefs ->
+            // Read the current hidden set (empty if nothing is saved), then add or remove this id.
+            val current = parseIdList(prefs[summaryHiddenKey])?.toSet() ?: emptySet()
+            val updated = if (visible) current - id else current + id
+            prefs[summaryHiddenKey] = updated.joinToString(",")
         }
     }
 

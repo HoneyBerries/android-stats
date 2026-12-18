@@ -55,7 +55,9 @@ import net.honeyberries.stats.widget.BatteryWidgetReceiver
 import net.honeyberries.stats.widget.CpuWidgetReceiver
 import net.honeyberries.stats.widget.NetworkWidgetReceiver
 import net.honeyberries.stats.widget.RamWidgetReceiver
+import net.honeyberries.stats.widget.StatsWidget
 import net.honeyberries.stats.widget.StatsWidgetReceiver
+import androidx.glance.appwidget.updateAll
 import net.honeyberries.stats.widget.StorageWidgetReceiver
 import kotlinx.coroutines.launch
 import net.honeyberries.stats.settings.AppSettings
@@ -328,6 +330,38 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository, onOpenProbe:
                     selected = settings.themeMode == mode,
                     onClick = { scope.launch { repo.setThemeMode(mode) } },
                     label = { Text(mode.name.lowercase().replaceFirstChar { it.uppercase() }) },
+                )
+            }
+        }
+
+        // --- Summary widget: choose which enabled modules it shows ---
+        SectionLabel("Summary widget")
+        Text(
+            "Modules shown on the Summary home-screen widget",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            // Only enabled modules can appear on the Summary widget, in the saved module order.
+            settings.order.filter { it in settings.enabledIds }.forEach { id ->
+                FilterChip(
+                    selected = id !in settings.summaryHidden,
+                    onClick = {
+                        scope.launch {
+                            // Flip this module: it is currently hidden when its id is in summaryHidden.
+                            repo.setSummaryVisible(id, id in settings.summaryHidden)
+                            // Redraw the Summary widget now so the change shows straight away.
+                            try {
+                                StatsWidget().updateAll(context)
+                            } catch (e: Exception) {
+                                // No placed widget or a failed redraw: the setting is saved, so ignore it.
+                            }
+                        }
+                    },
+                    label = { Text(moduleTitle(id)) },
                 )
             }
         }
