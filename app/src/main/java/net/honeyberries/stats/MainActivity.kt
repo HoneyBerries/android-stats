@@ -99,16 +99,28 @@ private const val MAX_BAR_MODULES = 4
 fun StatsApp() {
     val context = LocalContext.current
     val repo = remember { SettingsRepository(context.applicationContext) }
-    val settings by repo.settings.collectAsState(initial = AppSettings())
+    // null until DataStore has loaded the first value. Starting with null (not defaults) avoids
+    // drawing one frame in the default palette before the user's saved theme is known.
+    val settings by repo.settings.collectAsState(initial = null)
+    val loaded = settings
 
-    val dark = when (settings.themeMode) {
+    if (loaded == null) {
+        // Settings are still loading (a few ms). Show an empty background that follows the
+        // system light/dark mode, with no scaffold.
+        StatsTheme(darkTheme = isSystemInDarkTheme()) {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+        }
+        return
+    }
+
+    val dark = when (loaded.themeMode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
 
-    StatsTheme(darkTheme = dark, palette = settings.palette) {
-        MainScaffold(repo, settings)
+    StatsTheme(darkTheme = dark, palette = loaded.palette) {
+        MainScaffold(repo, loaded)
     }
 }
 
