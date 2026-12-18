@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -44,6 +45,12 @@ val ALL_MODULE_IDS = listOf("cpu", "ram", "storage", "battery", "network", "ther
 
 /** Allowed refresh intervals (milliseconds). */
 val INTERVAL_CHOICES = listOf(1000L, 2000L, 5000L)
+
+/** Battery charge-limit alert thresholds in percent. 0 means off. */
+internal val CHARGE_LIMIT_OPTIONS = listOf(0, 80, 85, 90, 95, 100)
+
+/** Low-battery alert thresholds in percent. 0 means off. */
+internal val LOW_BATTERY_OPTIONS = listOf(0, 10, 15, 20)
 
 /**
  * Parses a comma-separated id list such as "cpu, ram" (as stored in DataStore).
@@ -105,6 +112,8 @@ internal fun allowedStyles(id: String): List<DisplayStyle> =
  * @property themeMode light, dark or follow the phone.
  * @property notificationEnabled whether the live stats notification (a foreground service) is shown.
  * @property palette the colour palette used throughout the app.
+ * @property chargeLimitAlert battery percent above which to alert while charging (0 = off, else one of [CHARGE_LIMIT_OPTIONS]).
+ * @property lowBatteryAlert battery percent below which to alert while discharging (0 = off, else one of [LOW_BATTERY_OPTIONS]).
  */
 data class AppSettings(
     val enabledIds: Set<String> = ALL_MODULE_IDS.toSet(),
@@ -114,6 +123,8 @@ data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val notificationEnabled: Boolean = false,
     val palette: Palette = Palette.INDIGO,
+    val chargeLimitAlert: Int = 0,
+    val lowBatteryAlert: Int = 0,
 ) {
     /**
      * The style chosen for a module, or its default if none was chosen or the chosen style
@@ -149,6 +160,8 @@ class SettingsRepository(private val context: Context) {
     private val themeKey = stringPreferencesKey("theme_mode")
     private val paletteKey = stringPreferencesKey("palette")
     private val notifKey = booleanPreferencesKey("notification_enabled")
+    private val chargeLimitKey = intPreferencesKey("charge_limit_alert")
+    private val lowBatteryKey = intPreferencesKey("low_battery_alert")
 
     /**
      * The storage key for one module's saved display style.
@@ -190,7 +203,21 @@ class SettingsRepository(private val context: Context) {
 
         val palette = Palette.entries.firstOrNull { it.name == prefs[paletteKey] } ?: Palette.INDIGO
 
-        AppSettings(enabled, order, interval, styles, theme, prefs[notifKey] ?: false, palette)
+        // Alert thresholds: anything not in the allowed lists (including a missing value) means off (0).
+        val chargeLimit = prefs[chargeLimitKey]?.takeIf { it in CHARGE_LIMIT_OPTIONS } ?: 0
+        val lowBattery = prefs[lowBatteryKey]?.takeIf { it in LOW_BATTERY_OPTIONS } ?: 0
+
+        AppSettings(
+            enabledIds = enabled,
+            order = order,
+            intervalMs = interval,
+            styles = styles,
+            themeMode = theme,
+            notificationEnabled = prefs[notifKey] ?: false,
+            palette = palette,
+            chargeLimitAlert = chargeLimit,
+            lowBatteryAlert = lowBattery,
+        )
     }
 
     /**
@@ -261,5 +288,23 @@ class SettingsRepository(private val context: Context) {
      */
     suspend fun setPalette(palette: Palette) {
         context.statsDataStore.edit { it[paletteKey] = palette.name }
+    }
+
+    /**
+     * Saves the charge-limit alert threshold.
+     *
+     * @param percent 0 to turn the alert off, otherwise one of [CHARGE_LIMIT_OPTIONS].
+     */
+    suspend fun setChargeLimitAlert(percent: Int) {
+        context.statsDataStore.edit { it[chargeLimitKey] = percent }
+    }
+
+    /**
+     * Saves the low-battery alert threshold.
+     *
+     * @param percent 0 to turn the alert off, otherwise one of [LOW_BATTERY_OPTIONS].
+     */
+    suspend fun setLowBatteryAlert(percent: Int) {
+        context.statsDataStore.edit { it[lowBatteryKey] = percent }
     }
 }

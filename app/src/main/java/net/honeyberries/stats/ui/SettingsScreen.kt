@@ -62,6 +62,8 @@ import net.honeyberries.stats.settings.AppSettings
 import net.honeyberries.stats.settings.DisplayStyle
 import net.honeyberries.stats.settings.allowedStyles
 import net.honeyberries.stats.settings.INTERVAL_CHOICES
+import net.honeyberries.stats.settings.CHARGE_LIMIT_OPTIONS
+import net.honeyberries.stats.settings.LOW_BATTERY_OPTIONS
 import net.honeyberries.stats.settings.Palette
 import net.honeyberries.stats.ui.theme.paletteColors
 import androidx.compose.foundation.background
@@ -329,6 +331,40 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository, onOpenProbe:
                 )
             }
         }
+
+        // --- Battery alerts (charge limit while charging, low battery while discharging) ---
+        SectionLabel("Alerts")
+        Text("Charge limit", style = MaterialTheme.typography.titleMedium)
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            CHARGE_LIMIT_OPTIONS.forEach { percent ->
+                FilterChip(
+                    selected = settings.chargeLimitAlert == percent,
+                    onClick = { scope.launch { repo.setChargeLimitAlert(percent) } },
+                    label = { Text(if (percent == 0) "Off" else "$percent%") },
+                )
+            }
+        }
+        Text("Low battery", style = MaterialTheme.typography.titleMedium)
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            LOW_BATTERY_OPTIONS.forEach { percent ->
+                FilterChip(
+                    selected = settings.lowBatteryAlert == percent,
+                    onClick = { scope.launch { repo.setLowBatteryAlert(percent) } },
+                    label = { Text(if (percent == 0) "Off" else "$percent%") },
+                )
+            }
+        }
+        Text(
+            "Alerts work while the live notification is on",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
 
         // --- Device support (opens the probe page) ---
         SectionLabel("Device")
