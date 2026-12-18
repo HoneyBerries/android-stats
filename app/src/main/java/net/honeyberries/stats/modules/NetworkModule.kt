@@ -32,6 +32,26 @@ fun hasUsageAccess(context: Context): Boolean {
 }
 
 /**
+ * Converts two cumulative byte counters into a transfer rate.
+ *
+ * A counter that went backwards (reset, for example after a reboot) gives 0 instead of a negative
+ * rate. A previous reading of -1 (the "unsupported" marker) is rejected, because subtracting it
+ * would produce a false spike.
+ *
+ * @param prev The counter value from the earlier reading.
+ * @param cur The counter value from the current reading.
+ * @param seconds Time between the two readings, in seconds.
+ * @return The rate in bytes per second, or null if it cannot be computed (no time elapsed,
+ *   a negative input, or a non-finite result).
+ */
+internal fun bytesPerSecond(prev: Long, cur: Long, seconds: Double): Double? {
+    if (seconds <= 0.0 || prev < 0L || cur < 0L) return null
+    if (cur < prev) return 0.0 // Counter reset.
+    val rate = (cur - prev) / seconds
+    return if (rate.isFinite()) rate else null
+}
+
+/**
  * Reports network speed in bytes per second: download as the main value, upload in the details
  * and in [Sample.extras] under "upload" so widgets can graph it.
  *
@@ -68,22 +88,26 @@ class NetworkModule(private val context: Context) : StatModule {
             val unsupported = rx == TrafficStats.UNSUPPORTED.toLong() ||
                 tx == TrafficStats.UNSUPPORTED.toLong()
 
-            val sample = if (first || unsupported || seconds <= 0.0) {
+            val sample = if (first || unsupported) {
                 // First sample has no previous reading to compare against.
                 val details = if (unsupported) mapOf("status" to "Traffic stats unsupported") else emptyMap()
                 Sample(System.currentTimeMillis(), null, "B/s", details)
             } else {
-                // Guard against counters resetting (negative delta).
-                val down = maxOf(0L, rx - lastRx) / seconds
-                val up = maxOf(0L, tx - lastTx) / seconds
-                Sample(
-                    System.currentTimeMillis(), down, "B/s",
-                    mapOf(
-                        "Download" to formatRate(down),
-                        "Upload" to formatRate(up),
-                    ) + totals(rx, tx) + usage,
-                    extras = mapOf("upload" to up),
-                )
+                // Null when no time elapsed or a reading is invalid; counter resets give 0.
+                val down = bytesPerSecond(lastRx, rx, seconds)
+                val up = bytesPerSecond(lastTx, tx, seconds)
+                if (down == null || up == null) {
+                    Sample(System.currentTimeMillis(), null, "B/s")
+                } else {
+                    Sample(
+                        System.currentTimeMillis(), down, "B/s",
+                        mapOf(
+                            "Download" to formatRate(down),
+                            "Upload" to formatRate(up),
+                        ) + totals(rx, tx) + usage,
+                        extras = mapOf("upload" to up),
+                    )
+                }
             }
             first = false
             lastRx = rx
