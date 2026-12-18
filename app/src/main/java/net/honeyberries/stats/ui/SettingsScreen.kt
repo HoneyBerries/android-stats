@@ -2,8 +2,20 @@ package net.honeyberries.stats.ui
 
 import android.Manifest
 import android.appwidget.AppWidgetManager
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
+import android.widget.Toast
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
@@ -19,9 +31,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -43,12 +55,17 @@ import net.honeyberries.stats.widget.BatteryWidgetReceiver
 import net.honeyberries.stats.widget.CpuWidgetReceiver
 import net.honeyberries.stats.widget.NetworkWidgetReceiver
 import net.honeyberries.stats.widget.RamWidgetReceiver
+import net.honeyberries.stats.widget.StatsWidget
 import net.honeyberries.stats.widget.StatsWidgetReceiver
+import androidx.glance.appwidget.updateAll
 import net.honeyberries.stats.widget.StorageWidgetReceiver
 import kotlinx.coroutines.launch
 import net.honeyberries.stats.settings.AppSettings
 import net.honeyberries.stats.settings.DisplayStyle
+import net.honeyberries.stats.settings.allowedStyles
 import net.honeyberries.stats.settings.INTERVAL_CHOICES
+import net.honeyberries.stats.settings.CHARGE_LIMIT_OPTIONS
+import net.honeyberries.stats.settings.LOW_BATTERY_OPTIONS
 import net.honeyberries.stats.settings.Palette
 import net.honeyberries.stats.ui.theme.paletteColors
 import androidx.compose.foundation.background
@@ -100,11 +117,53 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository, onOpenProbe:
         if (on) StatsService.start(context) else StatsService.stop(context)
     }
     /**
+     * Whether Android currently lets this app post notifications. Always true before Android 13,
+     * where the permission does not exist.
+     *
+     * @return true if notifications may be shown.
+     */
+    fun isNotificationPermissionGranted(): Boolean =
+        Build.VERSION.SDK_INT < 33 ||
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    // Kept in state (not read during composition) so it can be refreshed when the user returns
+    // from the system notification settings screen.
+    var notifPermissionGranted by remember { mutableStateOf(isNotificationPermissionGranted()) }
+
+    // Re-check the permission every time this screen resumes (e.g. after visiting system settings).
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) notifPermissionGranted = isNotificationPermissionGranted()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    /**
+     * Tells the user notifications are blocked and opens this app's notification settings so
+     * they can turn them back on. Does nothing if no settings screen can be opened.
+     */
+    fun showBlockedFeedback() {
+        Toast.makeText(context, "Notifications are blocked for Stats", Toast.LENGTH_LONG).show()
+        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        try {
+            context.startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+            // No notification settings screen on this device; the toast is the only feedback.
+        }
+    }
+
+    /**
      * Asks for notification permission (required on Android 13 and newer) and then
-     * applies the notification setting based on the user's answer.
+     * applies the notification setting based on the user's answer. If the user denies it,
+     * shows a message and opens the system notification settings.
      */
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        notifPermissionGranted = granted
         setNotification(granted)
+        if (!granted) showBlockedFeedback()
     }
 
     /**
@@ -148,12 +207,12 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository, onOpenProbe:
                     )
                 }
                 Spacer(Modifier.height(8.dp))
-                // Style chips (scrolls sideways because there are six).
+                // Style chips (scrolls sideways because there can be six). Only styles allowed for this module.
                 Row(
                     Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    DisplayStyle.values().forEach { style ->
+                    allowedStyles(id).forEach { style ->
                         FilterChip(
                             selected = settings.styleFor(id) == style,
                             onClick = { scope.launch { repo.setStyle(id, style) } },
@@ -178,11 +237,7 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository, onOpenProbe:
                 }
                 Switch(
                     // Only "on" if the setting is on AND Android still lets us post notifications.
-                    checked = settings.notificationEnabled && (
-                        Build.VERSION.SDK_INT < 33 ||
-                            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
-                            android.content.pm.PackageManager.PERMISSION_GRANTED
-                        ),
+                    checked = settings.notificationEnabled && notifPermissionGranted,
                     onCheckedChange = { on ->
                         if (on && Build.VERSION.SDK_INT >= 33) {
                             permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -228,7 +283,7 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository, onOpenProbe:
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null)
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
                     }
                 }
             }
@@ -270,7 +325,7 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository, onOpenProbe:
         // --- Theme ---
         SectionLabel("Theme")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ThemeMode.values().forEach { mode ->
+            ThemeMode.entries.forEach { mode ->
                 FilterChip(
                     selected = settings.themeMode == mode,
                     onClick = { scope.launch { repo.setThemeMode(mode) } },
@@ -278,6 +333,72 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository, onOpenProbe:
                 )
             }
         }
+
+        // --- Summary widget: choose which enabled modules it shows ---
+        SectionLabel("Summary widget")
+        Text(
+            "Modules shown on the Summary home-screen widget",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            // Only enabled modules can appear on the Summary widget, in the saved module order.
+            settings.order.filter { it in settings.enabledIds }.forEach { id ->
+                FilterChip(
+                    selected = id !in settings.summaryHidden,
+                    onClick = {
+                        scope.launch {
+                            // Flip this module: it is currently hidden when its id is in summaryHidden.
+                            repo.setSummaryVisible(id, id in settings.summaryHidden)
+                            // Redraw the Summary widget now so the change shows straight away.
+                            try {
+                                StatsWidget().updateAll(context)
+                            } catch (e: Exception) {
+                                // No placed widget or a failed redraw: the setting is saved, so ignore it.
+                            }
+                        }
+                    },
+                    label = { Text(moduleTitle(id)) },
+                )
+            }
+        }
+
+        // --- Battery alerts (charge limit while charging, low battery while discharging) ---
+        SectionLabel("Alerts")
+        Text("Charge limit", style = MaterialTheme.typography.titleMedium)
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            CHARGE_LIMIT_OPTIONS.forEach { percent ->
+                FilterChip(
+                    selected = settings.chargeLimitAlert == percent,
+                    onClick = { scope.launch { repo.setChargeLimitAlert(percent) } },
+                    label = { Text(if (percent == 0) "Off" else "$percent%") },
+                )
+            }
+        }
+        Text("Low battery", style = MaterialTheme.typography.titleMedium)
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            LOW_BATTERY_OPTIONS.forEach { percent ->
+                FilterChip(
+                    selected = settings.lowBatteryAlert == percent,
+                    onClick = { scope.launch { repo.setLowBatteryAlert(percent) } },
+                    label = { Text(if (percent == 0) "Off" else "$percent%") },
+                )
+            }
+        }
+        Text(
+            "Alerts work while the live notification is on",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
 
         // --- Device support (opens the probe page) ---
         SectionLabel("Device")
@@ -293,7 +414,7 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository, onOpenProbe:
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null)
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
             }
         }
     }

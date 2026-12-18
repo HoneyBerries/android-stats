@@ -1,12 +1,14 @@
 package net.honeyberries.stats.widget
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Shader
+import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -21,7 +23,9 @@ import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
 import androidx.glance.LocalSize
+import androidx.glance.action.Action
 import androidx.glance.action.actionStartActivity
+import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.SizeMode
@@ -48,6 +52,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import net.honeyberries.stats.MainActivity
 import net.honeyberries.stats.core.SampleHub
 import net.honeyberries.stats.ui.ModuleUiState
+import net.honeyberries.stats.ui.thermalLevel
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -103,6 +108,7 @@ fun widgetAccent(moduleId: String): Color = when (moduleId) {
     "storage" -> Color(0xFFFF9800)
     "battery" -> Color(0xFFCDDC39)
     "network" -> PURPLE
+    "thermal" -> Color(0xFFFF5722)
     else -> BLUE
 }
 
@@ -139,12 +145,20 @@ fun trackColor(): ColorProvider = ColorProvider(TRACK_DAY, TRACK_NIGHT)
  * Picks a colour that shows how high or low a percentage is.
  * For battery the scale is reversed, so a low charge shows as bad.
  *
- * @param moduleId The module's id. "battery" uses the reversed scale.
- * @param percent The value as a percentage from 0 to 100.
+ * @param moduleId The module's id. "battery" uses the reversed scale, "thermal" takes °C
+ *   and uses the same bands as the app (see [thermalLevel]).
+ * @param percent The value as a percentage from 0 to 100, or degrees Celsius for thermal.
  * @return Green, amber, orange or red, depending on the value.
  */
 fun severity(moduleId: String, percent: Double): Color =
-    if (moduleId == "battery") {
+    if (moduleId == "thermal") {
+        when (thermalLevel(percent)) {
+            0 -> GREEN
+            1 -> AMBER
+            2 -> ORANGE
+            else -> RED
+        }
+    } else if (moduleId == "battery") {
         when {
             percent <= 20.0 -> RED
             percent <= 40.0 -> ORANGE
@@ -160,18 +174,12 @@ fun severity(moduleId: String, percent: Double): Color =
     }
 
 /**
- * Formats a data rate in a readable unit (B/s, KB/s or MB/s).
+ * Formats a data rate in a readable unit. Delegates to the shared [net.honeyberries.stats.core.formatRate].
  *
  * @param bytesPerSecond The rate in bytes per second.
  * @return The rate as text, such as "1.5 MB/s".
  */
-fun formatRate(bytesPerSecond: Double): String = when {
-    bytesPerSecond >= 1024.0 * 1024.0 ->
-        String.format(Locale.US, "%.1f MB/s", bytesPerSecond / (1024.0 * 1024.0))
-    bytesPerSecond >= 1024.0 ->
-        String.format(Locale.US, "%.1f KB/s", bytesPerSecond / 1024.0)
-    else -> "${bytesPerSecond.roundToInt()} B/s"
-}
+fun formatRate(bytesPerSecond: Double): String = net.honeyberries.stats.core.formatRate(bytesPerSecond)
 
 // ---- Size tiers ----
 
@@ -278,6 +286,7 @@ fun renderGraph(
  * @param second An optional second line drawn on the same scale.
  * @param secondColor The colour of the second line.
  * @param modifier Extra modifiers for the image.
+ * @param contentDescription Text read aloud for the graph, or null to hide it from accessibility services.
  */
 @Composable
 fun GraphImage(
@@ -289,6 +298,7 @@ fun GraphImage(
     second: List<Double>? = null,
     secondColor: Color = color,
     modifier: GlanceModifier = GlanceModifier,
+    contentDescription: String? = null,
 ) {
     val density = LocalContext.current.resources.displayMetrics.density
     if (values.size < 2) {
@@ -305,7 +315,7 @@ fun GraphImage(
     )
     Image(
         provider = ImageProvider(bitmap),
-        contentDescription = null,
+        contentDescription = contentDescription,
         contentScale = ContentScale.FillBounds,
         modifier = modifier.width(width).height(height),
     )
@@ -345,14 +355,21 @@ fun renderRing(fraction: Double, color: Color, sizePx: Int, trackColor: Color = 
  * @param color The colour of the filled part of the ring.
  * @param centerText The text shown in the middle of the ring.
  * @param diameter The width and height of the gauge in dp.
+ * @param contentDescription Text read aloud for the ring image, or null to hide it from accessibility services.
  */
 @Composable
-fun RingGauge(fraction: Double, color: Color, centerText: String, diameter: androidx.compose.ui.unit.Dp) {
+fun RingGauge(
+    fraction: Double,
+    color: Color,
+    centerText: String,
+    diameter: androidx.compose.ui.unit.Dp,
+    contentDescription: String? = null,
+) {
     val density = LocalContext.current.resources.displayMetrics.density
     Box(modifier = GlanceModifier.width(diameter).height(diameter), contentAlignment = Alignment.Center) {
         Image(
             provider = ImageProvider(renderRing(fraction, color, (diameter.value * density).roundToInt())),
-            contentDescription = null,
+            contentDescription = contentDescription,
             modifier = GlanceModifier.width(diameter).height(diameter),
         )
         Text(
@@ -368,16 +385,32 @@ fun RingGauge(fraction: Double, color: Color, centerText: String, diameter: andr
  * Shows a rounded card that fills the widget and opens the app when tapped.
  * Every widget draws its content inside one of these.
  *
+ * @param route The module id to open on tap (such as "cpu"), or null to open the Overview.
+ *   Each module gets its own data URI, so their PendingIntents do not collide.
  * @param content The widget content to draw inside the card, centred.
  */
 @Composable
-fun WidgetCard(content: @Composable () -> Unit) {
+fun WidgetCard(route: String? = null, content: @Composable () -> Unit) {
+    val onClick: Action = if (route == null) {
+        actionStartActivity<MainActivity>()
+    } else {
+        actionStartActivity(
+            Intent(LocalContext.current, MainActivity::class.java)
+                .setData(Uri.parse("stats://module/$route"))
+                .putExtra(MainActivity.EXTRA_ROUTE, route)
+                .addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP,
+                ),
+        )
+    }
     Box(
         modifier = GlanceModifier
             .fillMaxSize()
             .background(day = WIDGET_SURFACE_DAY, night = WIDGET_SURFACE_NIGHT)
             .cornerRadius(20.dp)
-            .clickable(actionStartActivity<MainActivity>()),
+            .clickable(onClick),
         contentAlignment = Alignment.Center,
     ) {
         content()
@@ -492,7 +525,7 @@ abstract class ModuleWidget(
         provideContent {
             val live by hub.states.collectAsState(initial = snapshot)
             val state = live.firstOrNull { it.id == moduleId }
-            WidgetCard {
+            WidgetCard(route = moduleId) {
                 when {
                     state == null -> WidgetMessage("Turn on $displayName in Stats")
                     state.sample?.value == null && state.sample?.details?.containsKey("status") == true ->

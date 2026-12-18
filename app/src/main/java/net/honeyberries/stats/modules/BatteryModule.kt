@@ -8,6 +8,7 @@ import android.os.BatteryManager
 import android.os.Build
 import net.honeyberries.stats.core.Sample
 import net.honeyberries.stats.core.StatModule
+import net.honeyberries.stats.core.formatDuration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.flowOn
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
 
 /**
@@ -27,8 +29,19 @@ class BatteryModule(private val context: Context) : StatModule {
     override val id = "battery"
     override val title = "Battery"
 
+    // Static readings never change, so they are read once and cached.
+    /** Rated capacity in mAh from the hidden PowerProfile class. Read once. */
+    private val designCapacity: Double? by lazy { designCapacityMah() }
+    /** Design charge in µAh from sysfs. Read once. */
+    private val designChargeUah: Long? by lazy { sysfsLong("charge_full_design") }
+    /** Manufacturing date (Unix seconds) from sysfs. Read once. */
+    private val manufacturingDate: Long? by lazy { sysfsLong("manufacturing_date") }
+    /** First usage date (Unix seconds) from sysfs. Read once. */
+    private val firstUsageDate: Long? by lazy { sysfsLong("first_usage_date") }
+
     /**
      * Emits a battery sample every [intervalMs] milliseconds while collected.
+     * A failing read is turned into an "unavailable" sample, so the flow keeps running.
      *
      * @param intervalMs Time between samples, in milliseconds.
      * @return A flow of samples with the charge percentage as the value.
@@ -36,7 +49,13 @@ class BatteryModule(private val context: Context) : StatModule {
     override fun samples(intervalMs: Long): Flow<Sample> = flow {
         val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
         while (true) {
-            emit(readBattery(bm))
+            // readBattery does not suspend, so catching Exception cannot swallow a cancellation.
+            val sample = try {
+                readBattery(bm)
+            } catch (e: Exception) {
+                Sample(System.currentTimeMillis(), null, "%", mapOf("status" to "Battery info not available"))
+            }
+            emit(sample)
             delay(intervalMs.milliseconds)
         }
     }.flowOn(Dispatchers.IO)
@@ -80,9 +99,11 @@ class BatteryModule(private val context: Context) : StatModule {
             BatteryManager.BATTERY_STATUS_NOT_CHARGING -> "Not charging"
             else -> "Unknown"
         }
-        // Machine-readable flag read by severityColor logic (Widgets.kt); hidden from the detail list in the UI.
-        details["charging"] = charging.toString()
-
+        // Estimated time to full, only while charging. Returns -1 when unknown, so the row is left out then.
+        if (charging) {
+            val toFullMs = bm.computeChargeTimeRemaining()
+            if (toFullMs >= 0) details["time to full"] = formatDuration(toFullMs)
+        }
         val health = intent.getIntExtra(BatteryManager.EXTRA_HEALTH, BatteryManager.BATTERY_HEALTH_UNKNOWN)
         details["health"] = when (health) {
             BatteryManager.BATTERY_HEALTH_GOOD -> "Good"
@@ -94,16 +115,19 @@ class BatteryModule(private val context: Context) : StatModule {
             else -> "Unknown"
         }
 
-        // CURRENT_NOW is in microamps; Integer.MIN_VALUE means "not supported".
-        try {
-            val current = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
-            if (current != Int.MIN_VALUE) {
-                details["current"] = "${current / 1000} mA"
-            } else {
-                details["current"] = "Not supported"
-            }
+        // CURRENT_NOW should be microamps, but some phones report milliamps.
+        // Integer.MIN_VALUE means "not supported".
+        val currentUa: Int = try {
+            normalizeCurrentUa(bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW))
         } catch (e: Exception) {
-            details["current"] = "Not supported"
+            Int.MIN_VALUE
+        }
+        details["current"] = if (currentUa != Int.MIN_VALUE) "${currentUa / 1000} mA" else "Not supported"
+
+        // Power = |voltage (V) x current (A)|. Only shown when both readings are valid.
+        if (voltage > 0 && currentUa != Int.MIN_VALUE) {
+            val watts = (voltage / 1000.0) * (abs(currentUa) / 1_000_000.0)
+            details["power"] = String.format(Locale.US, "%.1f W", watts)
         }
         try {
             val counter = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
@@ -116,7 +140,10 @@ class BatteryModule(private val context: Context) : StatModule {
 
         addLongTermHealth(bm, intent, percent, details)
 
-        return Sample(now, percent, "%", details)
+        // Machine-readable charging flag (1.0 = charging or full, 0.0 = not). Read via sample.extras, not details.
+        val extras = mapOf("charging" to if (charging) 1.0 else 0.0)
+
+        return Sample(now, percent, "%", details, extras = extras)
     }
 
     /**
@@ -143,7 +170,7 @@ class BatteryModule(private val context: Context) : StatModule {
 
         // Optional sysfs readings (often blocked by SELinux for normal apps, so every read may be null).
         val fullUah = sysfsLong("charge_full")
-        val designUah = sysfsLong("charge_full_design")
+        val designUah = designChargeUah
         if (fullUah != null && designUah != null && fullUah > 0 && designUah > 0) {
             val wear = (100.0 * fullUah / designUah).coerceAtMost(100.0)
             details["capacity health"] = String.format(Locale.US, "%.0f %%", wear)
@@ -152,11 +179,11 @@ class BatteryModule(private val context: Context) : StatModule {
         if ("cycle count" !in details) sysfsLong("cycle_count")?.takeIf { it >= 0 }
             ?.let { details["cycle count"] = it.toString() }
         // Dates are usually seconds since the epoch.
-        sysfsLong("manufacturing_date")?.takeIf { it > 1_000_000_000 }?.let {
+        manufacturingDate?.takeIf { it > 1_000_000_000 }?.let {
             details["manufactured"] = formatDate(it)
             details["age"] = formatAge(it * 1000)
         }
-        sysfsLong("first_usage_date")?.takeIf { it > 1_000_000_000 }?.let {
+        firstUsageDate?.takeIf { it > 1_000_000_000 }?.let {
             details["first used"] = formatDate(it)
             if ("age" !in details) details["age"] = formatAge(it * 1000)
         }
@@ -169,14 +196,15 @@ class BatteryModule(private val context: Context) : StatModule {
         } else null
         if (estMah != null) details["estimated capacity"] = String.format(Locale.US, "%.0f mAh", estMah)
 
-        // Design capacity from the framework's PowerProfile (hidden API, read by reflection).
-        val design = designCapacityMah()
+        // Rated capacity from the framework's PowerProfile (hidden API, cached: it never changes).
+        val design = designCapacity
         if (design != null && "design capacity" !in details) {
             details["design capacity"] = String.format(Locale.US, "%.0f mAh", design)
         }
-        val designMah = design ?: details["design capacity"]?.substringBefore(" ")?.toDoubleOrNull()
-        if (estMah != null && designMah != null && "capacity health" !in details) {
-            val health = (100.0 * estMah / designMah).coerceAtMost(100.0)
+        // "capacity health" is absent only when the sysfs wear reading was not valid, so the
+        // rated capacity used here is always the PowerProfile value (no string parsing).
+        if (estMah != null && design != null && "capacity health" !in details) {
+            val health = (100.0 * estMah / design).coerceAtMost(100.0)
             details["estimated health"] = String.format(Locale.US, "%.0f %%", health)
         }
 
@@ -268,3 +296,14 @@ class BatteryModule(private val context: Context) : StatModule {
         null
     }
 }
+
+/**
+ * Converts a raw CURRENT_NOW reading to microamps. The API says microamps, but some devices
+ * report milliamps. A real microamp reading below 10 000 would be under 10 mA, which is
+ * implausible for a phone that is on, so such small magnitudes are treated as milliamps.
+ *
+ * @param raw The raw reading; [Int.MIN_VALUE] means "not supported" and is returned unchanged.
+ * @return The reading in microamps.
+ */
+internal fun normalizeCurrentUa(raw: Int): Int =
+    if (raw == Int.MIN_VALUE || raw == 0 || kotlin.math.abs(raw) >= 10_000) raw else raw * 1000

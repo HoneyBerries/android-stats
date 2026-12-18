@@ -12,11 +12,12 @@ It requires **no root and no Shizuku**. All data comes from standard Android API
 
 ## Features
 
-- **Five modules:** CPU, Memory, Storage, Battery and Network, each with a detail page, history chart and breakdown.
+- **Six modules:** CPU, Memory, Storage, Battery, Network and Thermal (battery temperature, thermal status and throttle load), each with a detail page, history chart and breakdown. A module's detail page can be shared as text.
 - **Severity colouring:** values shift from green through amber and orange to red as they rise. Battery is inverted, so a low charge reads as red.
 - **Configurable:** enable, disable and reorder modules; choose a display style per module (text, bar, line chart, ring, tachometer or speed); set the update interval; select a light, dark or system theme.
 - **Live notification:** an optional notification with a one-line summary, expandable to one line per module. It updates only while the screen is on to conserve battery.
 - **Home-screen widgets:** a Summary widget plus individual CPU, Memory, Network, Storage and Battery widgets. Widgets refresh about every 30 seconds while the notification service is running with the screen on, and roughly every 30 minutes otherwise.
+- **Battery alerts:** optional notifications when charging reaches a chosen limit (80-100%) or the charge drops to a low level. They work while the live notification is on.
 - **Device support report:** Settings → Device support tests which sensors and APIs your device exposes, and the report can be copied.
 
 ## CPU reading

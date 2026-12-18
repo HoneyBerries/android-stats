@@ -14,18 +14,26 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.widget.Toast
 import androidx.compose.material3.Button
 import androidx.compose.ui.platform.LocalContext
 import net.honeyberries.stats.modules.hasUsageAccess
@@ -78,28 +86,46 @@ fun OverviewScreen(states: List<ModuleUiState>, onOpen: (String) -> Unit) {
  */
 @Composable
 private fun ModuleCard(state: ModuleUiState, onClick: () -> Unit) {
-    StatCard(accent = accentColor(state.id), onClick = onClick) {
+    // Merge the card's children into one TalkBack node, so it reads e.g. "CPU, 43%".
+    val sample = state.sample
+    // A missing value with no "status" means the module is still measuring (see StyledValue).
+    val valueText = sample?.value?.let { formatWithUnit(it, sample.unit) }
+        ?: if (sample != null && "status" !in sample.details) "measuring" else "not available"
+    val description = "${moduleTitle(state.id)}, $valueText"
+    StatCard(
+        modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = description },
+        accent = accentColor(state.id),
+        onClick = onClick,
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ModuleIconBubble(moduleIcon(state.id), accentColor(state.id), size = 40.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(
-                    moduleTitle(state.id),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                // CPU shows clock position, not usage, so say so.
-                if (state.id == "cpu") {
-                    Text(
-                        "Clock speed",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                ModuleTitle(state.id, MaterialTheme.typography.titleMedium)
             }
             StatusDot(state.severity())
         }
         Spacer(Modifier.height(12.dp))
         StyledValue(state, state.style, compact = true)
+    }
+}
+
+/**
+ * Module name, plus the "Clock speed" subtitle for CPU (it shows clock position, not usage).
+ * Shared by the Overview cards and the detail page header. The caller provides the Column.
+ *
+ * @param id The module id, used to look up the title and to decide on the CPU subtitle.
+ * @param style The text style for the module name.
+ */
+@Composable
+private fun ModuleTitle(id: String, style: TextStyle) {
+    Text(moduleTitle(id), style = style)
+    if (id == "cpu") {
+        Text(
+            "Clock speed",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -127,18 +153,7 @@ fun ModuleDetailScreen(state: ModuleUiState?) {
                 ModuleIconBubble(moduleIcon(state.id), accent, size = 48.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(
-                        moduleTitle(state.id),
-                        style = MaterialTheme.typography.titleLarge,
-                    )
-                    // CPU shows clock position, not usage, so say so.
-                    if (state.id == "cpu") {
-                        Text(
-                            "Clock speed",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    ModuleTitle(state.id, MaterialTheme.typography.titleLarge)
                 }
                 StatusDot(state.severity())
             }
@@ -181,8 +196,8 @@ fun ModuleDetailScreen(state: ModuleUiState?) {
             }
         }
 
-        // "status" is only the unavailable message (shown by Unavailable); "charging" is a logic flag, not a row.
-        val details = sample?.details.orEmpty().filterKeys { it != "status" && it != "charging" }
+        // "status" is only the unavailable message (shown by Unavailable); machine flags live in extras, not here.
+        val details = sample?.details.orEmpty().filterKeys { it != "status" }
         if (details.isNotEmpty()) {
             StatCard {
                 Text("Details", style = MaterialTheme.typography.titleMedium, color = accent)
@@ -201,6 +216,22 @@ fun ModuleDetailScreen(state: ModuleUiState?) {
                     }
                 }
             }
+        }
+
+        // Share a plain-text snapshot of this module through the system chooser.
+        val context = LocalContext.current
+        OutlinedButton(
+            onClick = {
+                val send = Intent(Intent.ACTION_SEND)
+                    .setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, snapshotText(state))
+                context.startActivity(Intent.createChooser(send, null))
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Share")
         }
     }
 }
@@ -257,11 +288,31 @@ private fun UsageAccessCard(accent: androidx.compose.ui.graphics.Color, @Suppres
             style = MaterialTheme.typography.bodyMedium,
         )
         Spacer(Modifier.height(8.dp))
-        Button(onClick = {
-            context.startActivity(
-                Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:${context.packageName}"))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            )
-        }) { Text("Grant access") }
+        Button(onClick = { openUsageAccessSettings(context) }) { Text("Grant access") }
+    }
+}
+
+/**
+ * Opens the Usage access screen. Some OEM builds have no activity that handles the
+ * package-specific intent, so fall back to the generic screen, and then to a toast with the path.
+ *
+ * @param context The context used to start the activity.
+ */
+private fun openUsageAccessSettings(context: Context) {
+    try {
+        context.startActivity(
+            Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:${context.packageName}"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+        return
+    } catch (e: ActivityNotFoundException) {
+        // Retry below without the package data.
+    }
+    try {
+        context.startActivity(
+            Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    } catch (e: ActivityNotFoundException) {
+        Toast.makeText(context, "Open Settings › Apps › Special access › Usage access", Toast.LENGTH_LONG).show()
     }
 }

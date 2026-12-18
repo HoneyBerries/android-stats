@@ -10,13 +10,14 @@ import android.os.Process
 import android.os.SystemClock
 import net.honeyberries.stats.core.Sample
 import net.honeyberries.stats.core.StatModule
+import net.honeyberries.stats.core.formatBytes
+import net.honeyberries.stats.core.formatRate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import java.util.Calendar
-import java.util.Locale
 
 /**
  * Checks whether the user has granted "Usage access", which the network history queries need.
@@ -29,6 +30,26 @@ fun hasUsageAccess(context: Context): Boolean {
     return ops.unsafeCheckOpNoThrow(
         AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName,
     ) == AppOpsManager.MODE_ALLOWED
+}
+
+/**
+ * Converts two cumulative byte counters into a transfer rate.
+ *
+ * A counter that went backwards (reset, for example after a reboot) gives 0 instead of a negative
+ * rate. A previous reading of -1 (the "unsupported" marker) is rejected, because subtracting it
+ * would produce a false spike.
+ *
+ * @param prev The counter value from the earlier reading.
+ * @param cur The counter value from the current reading.
+ * @param seconds Time between the two readings, in seconds.
+ * @return The rate in bytes per second, or null if it cannot be computed (no time elapsed,
+ *   a negative input, or a non-finite result).
+ */
+internal fun bytesPerSecond(prev: Long, cur: Long, seconds: Double): Double? {
+    if (seconds <= 0.0 || prev < 0L || cur < 0L) return null
+    if (cur < prev) return 0.0 // Counter reset.
+    val rate = (cur - prev) / seconds
+    return if (rate.isFinite()) rate else null
 }
 
 /**
@@ -68,22 +89,26 @@ class NetworkModule(private val context: Context) : StatModule {
             val unsupported = rx == TrafficStats.UNSUPPORTED.toLong() ||
                 tx == TrafficStats.UNSUPPORTED.toLong()
 
-            val sample = if (first || unsupported || seconds <= 0.0) {
+            val sample = if (first || unsupported) {
                 // First sample has no previous reading to compare against.
                 val details = if (unsupported) mapOf("status" to "Traffic stats unsupported") else emptyMap()
                 Sample(System.currentTimeMillis(), null, "B/s", details)
             } else {
-                // Guard against counters resetting (negative delta).
-                val down = maxOf(0L, rx - lastRx) / seconds
-                val up = maxOf(0L, tx - lastTx) / seconds
-                Sample(
-                    System.currentTimeMillis(), down, "B/s",
-                    mapOf(
-                        "Download" to formatRate(down),
-                        "Upload" to formatRate(up),
-                    ) + totals(rx, tx) + usage,
-                    extras = mapOf("upload" to up),
-                )
+                // Null when no time elapsed or a reading is invalid; counter resets give 0.
+                val down = bytesPerSecond(lastRx, rx, seconds)
+                val up = bytesPerSecond(lastTx, tx, seconds)
+                if (down == null || up == null) {
+                    Sample(System.currentTimeMillis(), null, "B/s")
+                } else {
+                    Sample(
+                        System.currentTimeMillis(), down, "B/s",
+                        mapOf(
+                            "Download" to formatRate(down),
+                            "Upload" to formatRate(up),
+                        ) + totals(rx, tx) + usage,
+                        extras = mapOf("upload" to up),
+                    )
+                }
             }
             first = false
             lastRx = rx
@@ -137,28 +162,4 @@ class NetworkModule(private val context: Context) : StatModule {
         }
     }
 
-    /**
-     * Formats a byte count with the largest sensible unit, e.g. "512 B", "38.4 KB", "2.1 MB" or "1.25 GB".
-     *
-     * @param bytes The size in bytes.
-     * @return The human-readable size.
-     */
-    private fun formatBytes(bytes: Long): String = when {
-        bytes < 1024L -> "$bytes B"
-        bytes < 1024L * 1024 -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
-        bytes < 1024L * 1024 * 1024 -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024))
-        else -> String.format(Locale.US, "%.2f GB", bytes / (1024.0 * 1024 * 1024))
-    }
-
-    /**
-     * Formats a transfer speed with the largest sensible unit, e.g. "512 B/s", "38.4 KB/s" or "2.1 MB/s".
-     *
-     * @param bytesPerSec The speed in bytes per second.
-     * @return The human-readable speed.
-     */
-    private fun formatRate(bytesPerSec: Double): String = when {
-        bytesPerSec < 1024.0 -> String.format(Locale.US, "%.0f B/s", bytesPerSec)
-        bytesPerSec < 1024.0 * 1024.0 -> String.format(Locale.US, "%.1f KB/s", bytesPerSec / 1024.0)
-        else -> String.format(Locale.US, "%.1f MB/s", bytesPerSec / (1024.0 * 1024.0))
-    }
 }

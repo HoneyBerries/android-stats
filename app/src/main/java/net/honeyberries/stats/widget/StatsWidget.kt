@@ -1,6 +1,7 @@
 package net.honeyberries.stats.widget
 
 import android.content.Context
+import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -27,9 +28,13 @@ import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withTimeoutOrNull
 import net.honeyberries.stats.core.SampleHub
+import net.honeyberries.stats.settings.SettingsRepository
+import net.honeyberries.stats.settings.moduleTitle
 import net.honeyberries.stats.ui.ModuleUiState
 import kotlin.math.roundToInt
 
@@ -58,49 +63,93 @@ class StatsWidget : GlanceAppWidget() {
             }
         } ?: emptyList()
 
+        // One repository for the widget; its settings flow emits again when the user changes them.
+        val repo = SettingsRepository(context.applicationContext)
+        val hiddenFlow = repo.settings.map { it.summaryHidden }
+
         provideContent {
             // Keep collecting so later readings replace the snapshot.
             val live by SampleHub.get(context).states.collectAsState(initial = snapshot)
+            // Module ids the user chose to hide from this widget (see SettingsScreen).
+            val hidden by hiddenFlow.collectAsState(initial = emptySet())
+            // Only the modules the user left visible; the rest are skipped here.
+            val shown = live.filter { it.id !in hidden }
             WidgetCard {
-                if (live.isEmpty()) WidgetMessage("Open Stats to set up")
-                else SummaryContent(live, LocalSize.current)
+                if (shown.isEmpty()) WidgetMessage("Open Stats to set up")
+                else SummaryContent(shown, LocalSize.current)
             }
         }
     }
 }
 
+/** Log tag for widget update failures. */
+private const val TAG = "StatsWidget"
+
+/**
+ * Runs one widget update and logs any failure, so a broken update does not stop the caller.
+ * [CancellationException] is rethrown, not swallowed, so cancelling the caller still stops the work
+ * (unlike runCatching, which would hide the cancellation).
+ *
+ * @param kind A short name of the widget kind, used in the log message.
+ * @param block The update to run, e.g. `{ CpuWidget().updateAll(context) }`.
+ */
+private suspend fun safeUpdate(kind: String, block: suspend () -> Unit) {
+    try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "Failed to update $kind widgets", e)
+    }
+}
+
 /**
  * Asks every placed widget, of every kind, to redraw with the latest readings.
+ * Each kind is updated on its own, so one failure does not stop the others.
  * The caller is responsible for not calling this too often.
  *
  * @param context The Android context used to find the placed widgets.
  */
 suspend fun updateStatsWidgets(context: Context) {
-    StatsWidget().updateAll(context)
-    CpuWidget().updateAll(context)
-    RamWidget().updateAll(context)
-    NetworkWidget().updateAll(context)
-    StorageWidget().updateAll(context)
-    BatteryWidget().updateAll(context)
+    // safeUpdate per widget kind: a failing updateAll must not skip the rest.
+    safeUpdate("Summary") { StatsWidget().updateAll(context) }
+    safeUpdate("CPU") { CpuWidget().updateAll(context) }
+    safeUpdate("RAM") { RamWidget().updateAll(context) }
+    safeUpdate("Network") { NetworkWidget().updateAll(context) }
+    safeUpdate("Storage") { StorageWidget().updateAll(context) }
+    safeUpdate("Battery") { BatteryWidget().updateAll(context) }
+    safeUpdate("Thermal") { ThermalWidget().updateAll(context) }
 }
 
 /**
- * Shows up to five modules as rows, each with a label and value. Rows get a small graph
- * when the widget is tall enough (see [ModuleRow]).
+ * Shows up to six modules as rows, each with a label and value. The row count is capped by the
+ * widget's height (about 18 dp per row, after 24 dp of padding), so small widgets do not clip.
+ * Rows get a small graph when the widget is tall enough (see [ModuleRow]).
  *
- * @param states The module states to show, in display order. Only the first five are used.
+ * @param states The module states to show, in display order. Only the first rows that fit are used.
  * @param size The widget's size in dp.
  */
 @Composable
 private fun SummaryContent(states: List<ModuleUiState>, size: DpSize) {
-    val shown = states.take(5)
+    // Rows that fit the height, at least 1 and at most 6 (CPU, memory, storage, battery, network, thermal).
+    val fit = ((size.height - 24.dp) / 18.dp).toInt().coerceIn(1, 6)
+    // If some modules do not fit, give the last slot to a "+N more" hint instead of hiding them silently.
+    val hidden = if (states.size > fit && fit > 1) states.size - (fit - 1) else 0
+    val shown = if (hidden > 0) states.take(fit - 1) else states.take(fit)
     // Height each row gets; with enough room, rows also get a sparkline.
-    val rowHeight = (size.height - 24.dp) / shown.size
+    val rowHeight = (size.height - 24.dp - (if (hidden > 0) 16.dp else 0.dp)) / shown.size
     val roomy = rowHeight >= 40.dp
     Column(modifier = GlanceModifier.fillMaxSize().padding(12.dp)) {
         shown.forEachIndexed { index, state ->
             if (index > 0) Spacer(GlanceModifier.height(4.dp))
             ModuleRow(state, size.width - 24.dp, roomy, rowHeight - 4.dp)
+        }
+        if (hidden > 0) {
+            Spacer(GlanceModifier.height(2.dp))
+            Text(
+                text = "+$hidden more",
+                style = TextStyle(color = secondaryText(), fontSize = 11.sp),
+            )
         }
     }
 }
@@ -117,11 +166,16 @@ private fun SummaryContent(states: List<ModuleUiState>, size: DpSize) {
 @Composable
 private fun ModuleRow(state: ModuleUiState, width: androidx.compose.ui.unit.Dp, roomy: Boolean, rowHeight: androidx.compose.ui.unit.Dp) {
     val value: Double? = state.sample?.value
+    val unit: String? = state.sample?.unit
     val isNetwork = state.id == "network"
+    // No value and no status means "still measuring" (network needs two readings);
+    // a status means the module is really unavailable.
+    val hasStatus = state.sample?.details?.containsKey("status") == true
     val valueText = when {
-        value == null -> "n/a"
-        isNetwork -> formatRate(value)
-        else -> "${value.roundToInt()}%"
+        value == null -> if (hasStatus) "n/a" else "…"
+        unit == "B/s" -> formatRate(value)
+        unit == "%" -> "${value.roundToInt()}%"
+        else -> "${value.roundToInt()} ${unit.orEmpty()}".trimEnd()
     }
     val color = when {
         value == null -> NEUTRAL
@@ -134,7 +188,7 @@ private fun ModuleRow(state: ModuleUiState, width: androidx.compose.ui.unit.Dp, 
     Column(modifier = GlanceModifier.fillMaxWidth()) {
         Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Vertical.CenterVertically) {
             Text(
-                text = labelFor(state),
+                text = moduleTitle(state.id),
                 modifier = GlanceModifier.defaultWeight(),
                 style = TextStyle(color = secondaryText(), fontSize = 12.sp),
             )
@@ -151,7 +205,7 @@ private fun ModuleRow(state: ModuleUiState, width: androidx.compose.ui.unit.Dp, 
                 height = (rowHeight - 18.dp).coerceAtLeast(14.dp),
                 maxValue = if (isNetwork) null else 100.0,
             )
-        } else if (!isNetwork) {
+        } else if (unit == "%") {
             val fraction = ((value ?: 0.0) / 100.0).coerceIn(0.0, 1.0).toFloat()
             LinearProgressIndicator(
                 progress = fraction,
@@ -161,19 +215,4 @@ private fun ModuleRow(state: ModuleUiState, width: androidx.compose.ui.unit.Dp, 
             )
         }
     }
-}
-
-/**
- * Returns the short name shown for a module in the summary.
- *
- * @param state The module's state.
- * @return A display label such as "CPU" or "Memory". Unknown modules use their own title.
- */
-private fun labelFor(state: ModuleUiState): String = when (state.id) {
-    "cpu" -> "CPU"
-    "ram" -> "Memory"
-    "storage" -> "Storage"
-    "battery" -> "Battery"
-    "network" -> "Network"
-    else -> state.title
 }

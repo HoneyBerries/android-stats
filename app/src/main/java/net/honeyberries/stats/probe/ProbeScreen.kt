@@ -8,17 +8,19 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -53,13 +55,20 @@ fun ProbeScreen(onBack: () -> Unit) {
     var results by remember { mutableStateOf<List<ProbeResult>>(emptyList()) }
     // Changing this number re-triggers the LaunchedEffect below (the "Re-run" button).
     var runCount by remember { mutableIntStateOf(0) }
+    // True while the checks are running. Starts true because the first run begins right away.
+    var running by remember { mutableStateOf(true) }
 
     // Header text, also used at the top of the copied report.
     val header = "Model: ${Build.MODEL}\nAndroid: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})"
 
     // File reads happen on the IO thread, never the main thread.
     LaunchedEffect(runCount) {
-        results = withContext(Dispatchers.IO) { runProbe(context) }
+        running = true
+        try {
+            results = withContext(Dispatchers.IO) { runProbe(context) }
+        } finally {
+            running = false
+        }
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -67,7 +76,7 @@ fun ProbeScreen(onBack: () -> Unit) {
             title = { Text("Device support") },
             navigationIcon = {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.Filled.ArrowBack, contentDescription = "Back")
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                 }
             },
             // The Scaffold in MainActivity already pads for the status bar.
@@ -79,12 +88,30 @@ fun ProbeScreen(onBack: () -> Unit) {
         ) {
             Text(header, style = MaterialTheme.typography.titleMedium)
 
+            // Progress bar while the checks run, so an empty list does not look broken.
+            if (running) {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                )
+            }
+
+            // One-line summary, shown once the checks have finished.
+            if (!running && results.isNotEmpty()) {
+                val readable = results.count { it.ok }
+                Text(
+                    "$readable of ${results.size} checks readable",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+
             Row(
                 modifier = Modifier.padding(vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Button(onClick = { runCount++ }) { Text("Re-run") }
-                Button(onClick = {
+                // Both buttons are disabled while the checks run; "Copy report" also needs results.
+                Button(onClick = { runCount++ }, enabled = !running) { Text("Re-run") }
+                Button(enabled = !running && results.isNotEmpty(), onClick = {
                     // Build a plain-text report and put it on the clipboard.
                     val report = buildString {
                         appendLine(header)

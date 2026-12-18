@@ -19,6 +19,7 @@ import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
+import net.honeyberries.stats.core.formatGb
 import net.honeyberries.stats.ui.ModuleUiState
 import kotlin.math.roundToInt
 
@@ -42,7 +43,6 @@ class StorageWidget : ModuleWidget(moduleId = "storage", displayName = "Storage"
     override fun Content(state: ModuleUiState, size: DpSize) {
         // value is the used-space percent (0..100), or null when storage cannot be read.
         val value = state.sample?.value
-        val details = state.sample?.details ?: emptyMap()
         val tier = tierFor(size)
 
         val color = if (value == null) NEUTRAL else severity("storage", value)
@@ -64,18 +64,17 @@ class StorageWidget : ModuleWidget(moduleId = "storage", displayName = "Storage"
         val maxDiameter = if (isLarge) 110.dp else 90.dp
         val diameter = (size.height - 24.dp).coerceAtMost(maxDiameter).coerceAtLeast(40.dp)
 
-        // The space text looks like "42.1 GB free of 128 GB". Split it into two rows
-        // when it matches; otherwise show the whole string on one row.
-        val spaceText = details["Space"]?.trim()
-        val spaceRows: List<Pair<String, String>> = if (spaceText == null) {
+        // Free and total bytes come as numeric extras from StorageModule, so no string parsing is needed.
+        val extras = state.sample?.extras ?: emptyMap()
+        val freeBytes = extras["freeBytes"]
+        val totalBytes = extras["totalBytes"]
+        val spaceRows: List<Pair<String, String>> = if (freeBytes == null || totalBytes == null) {
             emptyList()
         } else {
-            val match = Regex("(.+) free of (.+)").matchEntire(spaceText)
-            if (match != null) {
-                listOf("Free space" to match.groupValues[1], "Capacity" to match.groupValues[2])
-            } else {
-                listOf("Space" to spaceText)
-            }
+            listOf(
+                "Free space" to formatGb(freeBytes.toLong(), 100.0),
+                "Capacity" to formatGb(totalBytes.toLong(), 100.0),
+            )
         }
 
         Row(

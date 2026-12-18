@@ -36,6 +36,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.util.Locale
@@ -57,22 +62,12 @@ fun formatValue(v: Double): String =
     if (abs(v) >= 100) String.format(Locale.US, "%.0f", v) else String.format(Locale.US, "%.1f", v)
 
 /**
- * Formats a data rate, picking the unit that fits best.
- * Examples: "0 B/s", "512 B/s", "12.3 KB/s", "4.5 MB/s".
+ * Formats a data rate. Delegates to the shared [net.honeyberries.stats.core.formatRate].
  *
  * @param bytesPerSec the rate in bytes per second.
  * @return the rate as text with its unit.
  */
-fun formatRate(bytesPerSec: Double): String {
-    val b = abs(bytesPerSec)
-    return when {
-        b < 1.0 -> "0 B/s"
-        b < 1024.0 -> "${b.roundToInt()} B/s"
-        b < 1024.0 * 1024 -> String.format(Locale.US, "%.1f KB/s", b / 1024.0)
-        b < 1024.0 * 1024 * 1024 -> String.format(Locale.US, "%.1f MB/s", b / (1024.0 * 1024))
-        else -> String.format(Locale.US, "%.1f GB/s", b / (1024.0 * 1024 * 1024))
-    }
-}
+fun formatRate(bytesPerSec: Double): String = net.honeyberries.stats.core.formatRate(bytesPerSec)
 
 /**
  * Formats a value together with its unit. This is the one formatter used for
@@ -98,14 +93,15 @@ fun formatWithUnit(v: Double, unit: String): String = when (unit) {
 
 /**
  * Works out how full a gauge should be for the current reading.
- * Percent values are measured against 100; other values are measured against
- * the highest value in the recent history.
+ * Percent values are measured against 100, temperatures (°C) against the fixed
+ * [THERMAL_SCALE_MAX_C] scale, and other values against the highest value in the recent history.
  *
  * @return a fill level from 0 (empty) to 1 (full).
  */
 fun ModuleUiState.fraction(): Float {
     val s = sample ?: return 0f
     val v = s.value ?: return 0f
+    if (s.unit == "°C") return (v / THERMAL_SCALE_MAX_C).coerceIn(0.0, 1.0).toFloat()
     val max = if (s.unit == "%") 100.0 else (history.maxOrNull() ?: 0.0)
     return if (max > 0) (v / max).coerceIn(0.0, 1.0).toFloat() else 0f
 }
@@ -118,7 +114,7 @@ fun ModuleUiState.fraction(): Float {
  */
 fun ModuleUiState.severity(): Color {
     val s = sample
-    val charging = s?.details?.get("charging") == "true"
+    val charging = s?.extras?.get("charging") == 1.0
     return severityColor(id, s?.value, charging)
 }
 
@@ -142,13 +138,15 @@ fun ModuleIconBubble(icon: ImageVector, tint: Color, size: Dp = 36.dp) {
 
 /**
  * Draws a small filled dot, used as a status light on card headers.
+ * The dot is decorative: it is hidden from TalkBack, because the card's own
+ * content description already carries the value.
  *
  * @param color the colour of the dot.
  * @param modifier optional modifier applied to the dot.
  */
 @Composable
 fun StatusDot(color: Color, modifier: Modifier = Modifier) {
-    Box(modifier.size(10.dp).clip(CircleShape).background(color))
+    Box(modifier.size(10.dp).clip(CircleShape).background(color).clearAndSetSemantics {})
 }
 
 /**
@@ -177,7 +175,7 @@ fun StatCard(
     val border = accent?.copy(alpha = 0.25f) ?: MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
     val base = modifier.fillMaxWidth().clip(shape).background(background).border(1.dp, border, shape)
     Column(
-        (if (onClick != null) base.clickable(onClick = onClick) else base).padding(18.dp),
+        (if (onClick != null) base.clickable(role = Role.Button, onClick = onClick) else base).padding(18.dp),
     ) { content() }
 }
 
@@ -229,7 +227,13 @@ fun StyledValue(state: ModuleUiState, style: DisplayStyle, compact: Boolean, mod
     }
     val value = sample.value
     if (value == null) {
-        Column(modifier.fillMaxWidth()) { Unavailable(sample) }
+        // No value and no status means the module is still measuring (for example,
+        // network needs two readings). Only a status means it is really unavailable.
+        if ("status" !in sample.details) {
+            Text("Measuring…", style = MaterialTheme.typography.bodyMedium, modifier = modifier)
+        } else {
+            Column(modifier.fillMaxWidth()) { Unavailable(sample) }
+        }
         return
     }
     val color = state.severity()
@@ -253,6 +257,7 @@ fun StyledValue(state: ModuleUiState, style: DisplayStyle, compact: Boolean, mod
                 state.history, sample.unit, color,
                 Modifier.fillMaxWidth().height(if (compact) 56.dp else 160.dp),
                 showAxisLabels = !compact,
+                decorative = compact,
             )
         }
 
@@ -387,6 +392,7 @@ fun Tachometer(fraction: Float, moduleId: String, modifier: Modifier = Modifier)
  * @param modifier optional modifier applied to the chart. Set its height here.
  * @param showAxisLabels true to show the top and bottom labels, false to hide them
  * (used on the small Overview cards).
+ * @param decorative true to hide the chart from TalkBack (its parent already describes it).
  */
 @Composable
 fun LineChart(
@@ -395,19 +401,33 @@ fun LineChart(
     color: Color,
     modifier: Modifier = Modifier,
     showAxisLabels: Boolean = true,
+    decorative: Boolean = false,
 ) {
     val grid = MaterialTheme.colorScheme.surfaceVariant
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
     val lo = values.minOrNull() ?: 0.0
     val hi = values.maxOrNull() ?: 0.0
-    val fixedScale = unit == "%" || unit == "B/s"
+    // Temperatures use a fixed 0..60 °C scale so the line does not stretch to every small change.
+    val fixedScale = unit == "%" || unit == "B/s" || unit == "°C"
     val top = when (unit) {
         "%" -> 100.0
+        "°C" -> THERMAL_SCALE_MAX_C
         "B/s" -> maxOf(hi, 1024.0)
         else -> maxOf(hi, 1e-9)
     }
     val flat = !fixedScale && hi - lo < 1e-9
-    Box(modifier) {
+    val description = if (values.isEmpty()) {
+        "History chart, no data yet"
+    } else {
+        "History chart, min ${formatWithUnit(lo, unit)}, max ${formatWithUnit(hi, unit)}"
+    }
+    Box(
+        modifier.semantics {
+            contentDescription = description
+            // The compact Overview card already announces its value, so hide the chart there.
+            if (decorative) hideFromAccessibility()
+        },
+    ) {
         Canvas(Modifier.fillMaxSize()) {
             // Baseline so the chart area is visible even before data arrives.
             drawLine(grid, Offset(0f, size.height), Offset(size.width, size.height), strokeWidth = 2f)
@@ -442,6 +462,7 @@ fun LineChart(
         if (showAxisLabels && values.size >= 2) {
             val (topLabel, bottomLabel) = when (unit) {
                 "%" -> "100%" to "0%"
+                "°C" -> formatWithUnit(THERMAL_SCALE_MAX_C, unit) to formatWithUnit(0.0, unit)
                 "B/s" -> formatWithUnit(top, unit) to "0"
                 else -> formatWithUnit(hi, unit) to formatWithUnit(lo, unit)
             }

@@ -45,8 +45,8 @@ class BatteryWidget : ModuleWidget(moduleId = "battery", displayName = "Battery"
         // Ring colour: low battery is red (severity is inverted for battery in WidgetCommon.kt).
         val color = if (value == null) NEUTRAL else severity("battery", value)
         val percentText = value?.let { "${it.roundToInt()}%" } ?: "n/a"
-        // "true" when the phone is charging or full on the charger (set by BatteryModule.kt).
-        val charging = details["charging"] == "true"
+        // True when the phone is charging or full on the charger (set by BatteryModule.kt in extras).
+        val charging = state.sample?.extras?.get("charging") == 1.0
         val fraction = (value ?: 0.0) / 100.0
 
         // Small: just the ring, filling the widget. Percent gets a bolt when charging.
