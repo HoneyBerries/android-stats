@@ -65,3 +65,7 @@ Built with Kotlin, Jetpack Compose (Material 3) and Jetpack Glance.
 ## Status
 
 Under active development. It has been tested on an Android emulator only, and there are no automated tests yet. Planned: threshold alerts, additional widget sizes and a custom app icon.
+
+## License
+
+Licensed under the [GNU General Public License v3.0](LICENSE).
