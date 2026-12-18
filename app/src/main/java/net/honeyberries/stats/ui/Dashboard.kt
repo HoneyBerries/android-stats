@@ -182,8 +182,8 @@ fun ModuleDetailScreen(state: ModuleUiState?) {
             }
         }
 
-        // "status" is only the unavailable message (shown by Unavailable); "charging" is a logic flag, not a row.
-        val details = sample?.details.orEmpty().filterKeys { it != "status" && it != "charging" }
+        // "status" is only the unavailable message (shown by Unavailable); machine flags live in extras, not here.
+        val details = sample?.details.orEmpty().filterKeys { it != "status" }
         if (details.isNotEmpty()) {
             StatCard {
                 Text("Details", style = MaterialTheme.typography.titleMedium, color = accent)

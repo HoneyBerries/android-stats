@@ -108,7 +108,7 @@ fun ModuleUiState.fraction(): Float {
  */
 fun ModuleUiState.severity(): Color {
     val s = sample
-    val charging = s?.details?.get("charging") == "true"
+    val charging = s?.extras?.get("charging") == 1.0
     return severityColor(id, s?.value, charging)
 }
 

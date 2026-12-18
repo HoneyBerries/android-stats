@@ -97,9 +97,6 @@ class BatteryModule(private val context: Context) : StatModule {
             BatteryManager.BATTERY_STATUS_NOT_CHARGING -> "Not charging"
             else -> "Unknown"
         }
-        // Machine-readable flag read by severityColor logic (Widgets.kt); hidden from the detail list in the UI.
-        details["charging"] = charging.toString()
-
         val health = intent.getIntExtra(BatteryManager.EXTRA_HEALTH, BatteryManager.BATTERY_HEALTH_UNKNOWN)
         details["health"] = when (health) {
             BatteryManager.BATTERY_HEALTH_GOOD -> "Good"
@@ -133,7 +130,10 @@ class BatteryModule(private val context: Context) : StatModule {
 
         addLongTermHealth(bm, intent, percent, details)
 
-        return Sample(now, percent, "%", details)
+        // Machine-readable charging flag (1.0 = charging or full, 0.0 = not). Read via sample.extras, not details.
+        val extras = mapOf("charging" to if (charging) 1.0 else 0.0)
+
+        return Sample(now, percent, "%", details, extras = extras)
     }
 
     /**
