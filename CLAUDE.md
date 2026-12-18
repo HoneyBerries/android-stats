@@ -14,11 +14,11 @@ Android system monitor (Kotlin, Jetpack Compose Material 3, Glance widget). Pack
 ## Architecture
 - `core/StatModule.kt`: `StatModule { id, title, samples(intervalMs): Flow<Sample> }` and `Sample(timestampMs, value: Double?, unit, details: Map<String,String>)`. A null `value` means unavailable; the reason goes in `details["status"]`.
 - `core/SampleHub.kt`: one app-wide sampling pipeline (`states: SharedFlow<List<ModuleUiState>>`, `WhileSubscribed`). The ViewModel, the notification service and the widget all collect it so sensors are polled once. Do not add separate polling elsewhere.
-- `modules/`: one file per metric plus `ModuleRegistry.kt` (`allModules(context)`). Module ids: `cpu`, `ram`, `storage`, `battery`, `network`, `thermal` (thermal has no home-screen widget of its own, only a Summary row).
+- `modules/`: one file per metric plus `ModuleRegistry.kt` (`allModules(context)`). Module ids: `cpu`, `ram`, `storage`, `battery`, `network`, `thermal` (thermal has its own widget and a Summary row).
 - `settings/SettingsRepository.kt`: DataStore settings (enabled modules, order, interval, per-module `DisplayStyle`, theme, notification flag).
 - `ui/`: `Dashboard.kt` (cards and detail pages), `Widgets.kt` (Canvas charts and gauges, `formatWithUnit`), `Colors.kt` (`severityColor`, accents, icons), `SettingsScreen.kt`. `MainActivity.kt` does navigation with a state variable, not a navigation library.
 - `service/StatsService.kt`: foreground service (`specialUse`) for the live notification; samples only while the screen is on.
-- `widget/`: Glance widgets. `StatsWidget` (+ `StatsWidgetReceiver`) is the Summary; `Cpu/Ram/Network/Storage/BatteryWidget` each extend `ModuleWidget` and draw only `Content()`. Shared palette, `renderGraph`/`RingGauge` bitmaps, `WidgetCard` and `formatRate` live in `WidgetCommon.kt` (separate from `ui/Colors.kt`); import them, don't copy.
+- `widget/`: Glance widgets. `StatsWidget` (+ `StatsWidgetReceiver`) is the Summary; `Cpu/Ram/Network/Storage/Battery/ThermalWidget` each extend `ModuleWidget` and draw only `Content()`. Shared palette, `renderGraph`/`RingGauge` bitmaps, `WidgetCard` and `formatRate` live in `WidgetCommon.kt` (separate from `ui/Colors.kt`); import them, don't copy.
 - `probe/`: Device support page. `runProbe(context)` tests which sysfs files and APIs are readable.
 
 ## Gotchas

@@ -6,4 +6,5 @@
     <string name="widget_network_description">Download and upload speed with a two-line history graph</string>
     <string name="widget_storage_description">Storage used as a ring gauge with free space</string>
     <string name="widget_battery_description">Battery level with charging state, temperature and health</string>
+    <string name="widget_thermal_description">Battery temperature with history and thermal status</string>
 </resources>

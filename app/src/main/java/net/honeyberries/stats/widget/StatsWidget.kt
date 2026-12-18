@@ -108,6 +108,7 @@ suspend fun updateStatsWidgets(context: Context) {
     safeUpdate("Network") { NetworkWidget().updateAll(context) }
     safeUpdate("Storage") { StorageWidget().updateAll(context) }
     safeUpdate("Battery") { BatteryWidget().updateAll(context) }
+    safeUpdate("Thermal") { ThermalWidget().updateAll(context) }
 }
 
 /**
@@ -121,15 +122,24 @@ suspend fun updateStatsWidgets(context: Context) {
 @Composable
 private fun SummaryContent(states: List<ModuleUiState>, size: DpSize) {
     // Rows that fit the height, at least 1 and at most 6 (CPU, memory, storage, battery, network, thermal).
-    val rows = ((size.height - 24.dp) / 18.dp).toInt().coerceIn(1, 6)
-    val shown = states.take(rows)
+    val fit = ((size.height - 24.dp) / 18.dp).toInt().coerceIn(1, 6)
+    // If some modules do not fit, give the last slot to a "+N more" hint instead of hiding them silently.
+    val hidden = if (states.size > fit && fit > 1) states.size - (fit - 1) else 0
+    val shown = if (hidden > 0) states.take(fit - 1) else states.take(fit)
     // Height each row gets; with enough room, rows also get a sparkline.
-    val rowHeight = (size.height - 24.dp) / shown.size
+    val rowHeight = (size.height - 24.dp - (if (hidden > 0) 16.dp else 0.dp)) / shown.size
     val roomy = rowHeight >= 40.dp
     Column(modifier = GlanceModifier.fillMaxSize().padding(12.dp)) {
         shown.forEachIndexed { index, state ->
             if (index > 0) Spacer(GlanceModifier.height(4.dp))
             ModuleRow(state, size.width - 24.dp, roomy, rowHeight - 4.dp)
+        }
+        if (hidden > 0) {
+            Spacer(GlanceModifier.height(2.dp))
+            Text(
+                text = "+$hidden more",
+                style = TextStyle(color = secondaryText(), fontSize = 11.sp),
+            )
         }
     }
 }
