@@ -229,7 +229,13 @@ fun StyledValue(state: ModuleUiState, style: DisplayStyle, compact: Boolean, mod
     }
     val value = sample.value
     if (value == null) {
-        Column(modifier.fillMaxWidth()) { Unavailable(sample) }
+        // No value and no status means the module is still measuring (for example,
+        // network needs two readings). Only a status means it is really unavailable.
+        if ("status" !in sample.details) {
+            Text("Measuring…", style = MaterialTheme.typography.bodyMedium, modifier = modifier)
+        } else {
+            Column(modifier.fillMaxWidth()) { Unavailable(sample) }
+        }
         return
     }
     val color = state.severity()
