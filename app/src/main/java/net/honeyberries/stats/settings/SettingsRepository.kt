@@ -40,7 +40,7 @@ enum class Palette(val label: String) {
 }
 
 /** Every module id the app knows about, in the default order. */
-val ALL_MODULE_IDS = listOf("cpu", "ram", "storage", "battery", "network")
+val ALL_MODULE_IDS = listOf("cpu", "ram", "storage", "battery", "network", "thermal")
 
 /** Allowed refresh intervals (milliseconds). */
 val INTERVAL_CHOICES = listOf(1000L, 2000L, 5000L)
@@ -68,18 +68,19 @@ fun moduleTitle(id: String): String = when (id) {
     "storage" -> "Storage"
     "battery" -> "Battery"
     "network" -> "Network"
+    "thermal" -> "Thermal"
     else -> id
 }
 
 /**
- * The style a module uses until the user picks one: line charts for CPU and network,
+ * The style a module uses until the user picks one: line charts for CPU, network and thermal,
  * bars for everything else.
  *
  * @param id the module id.
  * @return the default display style for that module.
  */
 fun defaultStyle(id: String): DisplayStyle = when (id) {
-    "cpu", "network" -> DisplayStyle.LINE
+    "cpu", "network", "thermal" -> DisplayStyle.LINE
     else -> DisplayStyle.BAR
 }
 

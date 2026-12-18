@@ -119,7 +119,8 @@ suspend fun updateStatsWidgets(context: Context) {
  */
 @Composable
 private fun SummaryContent(states: List<ModuleUiState>, size: DpSize) {
-    val shown = states.take(5)
+    // Six rows: CPU, memory, storage, battery, network and thermal.
+    val shown = states.take(6)
     // Height each row gets; with enough room, rows also get a sparkline.
     val rowHeight = (size.height - 24.dp) / shown.size
     val roomy = rowHeight >= 40.dp

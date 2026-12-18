@@ -93,14 +93,15 @@ fun formatWithUnit(v: Double, unit: String): String = when (unit) {
 
 /**
  * Works out how full a gauge should be for the current reading.
- * Percent values are measured against 100; other values are measured against
- * the highest value in the recent history.
+ * Percent values are measured against 100, temperatures (°C) against the fixed
+ * [THERMAL_SCALE_MAX_C] scale, and other values against the highest value in the recent history.
  *
  * @return a fill level from 0 (empty) to 1 (full).
  */
 fun ModuleUiState.fraction(): Float {
     val s = sample ?: return 0f
     val v = s.value ?: return 0f
+    if (s.unit == "°C") return (v / THERMAL_SCALE_MAX_C).coerceIn(0.0, 1.0).toFloat()
     val max = if (s.unit == "%") 100.0 else (history.maxOrNull() ?: 0.0)
     return if (max > 0) (v / max).coerceIn(0.0, 1.0).toFloat() else 0f
 }
@@ -406,9 +407,11 @@ fun LineChart(
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
     val lo = values.minOrNull() ?: 0.0
     val hi = values.maxOrNull() ?: 0.0
-    val fixedScale = unit == "%" || unit == "B/s"
+    // Temperatures use a fixed 0..60 °C scale so the line does not stretch to every small change.
+    val fixedScale = unit == "%" || unit == "B/s" || unit == "°C"
     val top = when (unit) {
         "%" -> 100.0
+        "°C" -> THERMAL_SCALE_MAX_C
         "B/s" -> maxOf(hi, 1024.0)
         else -> maxOf(hi, 1e-9)
     }
@@ -459,6 +462,7 @@ fun LineChart(
         if (showAxisLabels && values.size >= 2) {
             val (topLabel, bottomLabel) = when (unit) {
                 "%" -> "100%" to "0%"
+                "°C" -> formatWithUnit(THERMAL_SCALE_MAX_C, unit) to formatWithUnit(0.0, unit)
                 "B/s" -> formatWithUnit(top, unit) to "0"
                 else -> formatWithUnit(hi, unit) to formatWithUnit(lo, unit)
             }

@@ -48,6 +48,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import net.honeyberries.stats.MainActivity
 import net.honeyberries.stats.core.SampleHub
 import net.honeyberries.stats.ui.ModuleUiState
+import net.honeyberries.stats.ui.thermalLevel
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -103,6 +104,7 @@ fun widgetAccent(moduleId: String): Color = when (moduleId) {
     "storage" -> Color(0xFFFF9800)
     "battery" -> Color(0xFFCDDC39)
     "network" -> PURPLE
+    "thermal" -> Color(0xFFFF5722)
     else -> BLUE
 }
 
@@ -139,12 +141,20 @@ fun trackColor(): ColorProvider = ColorProvider(TRACK_DAY, TRACK_NIGHT)
  * Picks a colour that shows how high or low a percentage is.
  * For battery the scale is reversed, so a low charge shows as bad.
  *
- * @param moduleId The module's id. "battery" uses the reversed scale.
- * @param percent The value as a percentage from 0 to 100.
+ * @param moduleId The module's id. "battery" uses the reversed scale, "thermal" takes °C
+ *   and uses the same bands as the app (see [thermalLevel]).
+ * @param percent The value as a percentage from 0 to 100, or degrees Celsius for thermal.
  * @return Green, amber, orange or red, depending on the value.
  */
 fun severity(moduleId: String, percent: Double): Color =
-    if (moduleId == "battery") {
+    if (moduleId == "thermal") {
+        when (thermalLevel(percent)) {
+            0 -> GREEN
+            1 -> AMBER
+            2 -> ORANGE
+            else -> RED
+        }
+    } else if (moduleId == "battery") {
         when {
             percent <= 20.0 -> RED
             percent <= 40.0 -> ORANGE
