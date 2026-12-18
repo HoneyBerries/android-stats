@@ -2,19 +2,21 @@ package net.honeyberries.stats.core
 
 import android.annotation.SuppressLint
 import android.content.Context
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.flow.shareIn
 import net.honeyberries.stats.modules.allModules
@@ -22,7 +24,28 @@ import net.honeyberries.stats.settings.DisplayStyle
 import net.honeyberries.stats.settings.SettingsRepository
 import net.honeyberries.stats.ui.ModuleUiState
 
-private const val HISTORY_SIZE = 60
+/** Number of past values kept per module (and per extra key) for graphs. */
+internal const val HISTORY_SIZE = 60
+
+/**
+ * Folds one new [sample] into a module's UI state: appends the value and extras to the
+ * capped histories and replaces the current sample. Pure function, so it can be unit tested.
+ * It does not store anything; the caller saves the result.
+ *
+ * @param state The module's state before this sample.
+ * @param sample The newest sample from the module.
+ * @param historySize Maximum number of history entries to keep per series.
+ * @return The updated state. A null sample value leaves the value history unchanged.
+ */
+internal fun foldSample(state: ModuleUiState, sample: Sample, historySize: Int = HISTORY_SIZE): ModuleUiState {
+    val v = sample.value
+    val newHistory = if (v != null) (state.history + v).takeLast(historySize) else state.history
+    val newExtras = state.extraHistory.toMutableMap()
+    for ((key, extra) in sample.extras) {
+        newExtras[key] = ((newExtras[key] ?: emptyList()) + extra).takeLast(historySize)
+    }
+    return state.copy(sample = sample, history = newHistory, extraHistory = newExtras)
+}
 
 /**
  * Process-wide history per module. It lives outside the flow so a restarted pipeline
@@ -70,19 +93,17 @@ class SampleHub private constructor(context: Context) {
             val start = savedStates[module.id]
                 ?: ModuleUiState(module.id, module.title, null, emptyList(), DisplayStyle.TEXT)
             module.samples(config.intervalMs)
-                .catch { e ->
-                    // A broken module shows "unavailable" instead of crashing the app.
-                    emit(Sample(System.currentTimeMillis(), null, "", mapOf("status" to (e.message ?: "Error"))))
+                .retryWhen { cause, _ ->
+                    // Rethrow cancellation so the collector stops cleanly.
+                    if (cause is CancellationException) throw cause
+                    // A failing module shows "unavailable", waits one interval and then retries,
+                    // so it recovers without restarting the whole app.
+                    emit(Sample(System.currentTimeMillis(), null, "", mapOf("status" to (cause.message ?: "Error"))))
+                    delay(config.intervalMs)
+                    true
                 }
                 .runningFold(start) { state, sample ->
-                    val v = sample.value
-                    val newHistory = if (v != null) (state.history + v).takeLast(HISTORY_SIZE) else state.history
-                    val newExtras = state.extraHistory.toMutableMap()
-                    for ((key, extra) in sample.extras) {
-                        newExtras[key] = ((newExtras[key] ?: emptyList()) + extra).takeLast(HISTORY_SIZE)
-                    }
-                    state.copy(sample = sample, history = newHistory, extraHistory = newExtras)
-                        .also { savedStates[module.id] = it }
+                    foldSample(state, sample).also { savedStates[module.id] = it }
                 }
         }
         return combine(perModule) { it.toList() }
