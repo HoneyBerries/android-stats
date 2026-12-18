@@ -84,6 +84,17 @@ fun defaultStyle(id: String): DisplayStyle = when (id) {
 }
 
 /**
+ * The display styles a module may use. "Speed" draws a download arrow, which only makes sense
+ * for network throughput, so every other module leaves it out.
+ *
+ * @param id the module id.
+ * @return the styles the settings screen offers for that module, in enum order.
+ */
+internal fun allowedStyles(id: String): List<DisplayStyle> =
+    if (id == "network") DisplayStyle.entries.toList()
+    else DisplayStyle.entries.filter { it != DisplayStyle.SPEED }
+
+/**
  * Everything the user can configure.
  *
  * @property enabledIds the ids of the modules that are switched on.
@@ -104,12 +115,14 @@ data class AppSettings(
     val palette: Palette = Palette.INDIGO,
 ) {
     /**
-     * The style chosen for a module, or its default if none was chosen.
+     * The style chosen for a module, or its default if none was chosen or the chosen style
+     * is not allowed for that module (see [allowedStyles]).
      *
      * @param id the module id.
      * @return the display style to use for that module.
      */
-    fun styleFor(id: String): DisplayStyle = styles[id] ?: defaultStyle(id)
+    fun styleFor(id: String): DisplayStyle =
+        styles[id]?.takeIf { it in allowedStyles(id) } ?: defaultStyle(id)
 
     /** Enabled module ids in the saved order. */
     val enabledInOrder: List<String> get() = order.filter { it in enabledIds }
@@ -167,7 +180,9 @@ class SettingsRepository(private val context: Context) {
 
         val styles = ALL_MODULE_IDS.associateWith { id ->
             val saved = prefs[styleKey(id)]
-            DisplayStyle.entries.firstOrNull { it.name == saved } ?: defaultStyle(id)
+            // A saved style that this module does not allow (e.g. Speed on CPU) falls back to the default.
+            DisplayStyle.entries.firstOrNull { it.name == saved }
+                ?.takeIf { it in allowedStyles(id) } ?: defaultStyle(id)
         }
 
         val theme = ThemeMode.entries.firstOrNull { it.name == prefs[themeKey] } ?: ThemeMode.SYSTEM
