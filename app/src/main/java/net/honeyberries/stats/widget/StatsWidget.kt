@@ -30,6 +30,7 @@ import androidx.glance.text.TextStyle
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import net.honeyberries.stats.core.SampleHub
+import net.honeyberries.stats.settings.moduleTitle
 import net.honeyberries.stats.ui.ModuleUiState
 import kotlin.math.roundToInt
 
@@ -71,17 +72,19 @@ class StatsWidget : GlanceAppWidget() {
 
 /**
  * Asks every placed widget, of every kind, to redraw with the latest readings.
+ * Each kind is updated on its own, so one failure does not stop the others.
  * The caller is responsible for not calling this too often.
  *
  * @param context The Android context used to find the placed widgets.
  */
 suspend fun updateStatsWidgets(context: Context) {
-    StatsWidget().updateAll(context)
-    CpuWidget().updateAll(context)
-    RamWidget().updateAll(context)
-    NetworkWidget().updateAll(context)
-    StorageWidget().updateAll(context)
-    BatteryWidget().updateAll(context)
+    // runCatching per widget kind: a failing updateAll must not skip the rest.
+    runCatching { StatsWidget().updateAll(context) }
+    runCatching { CpuWidget().updateAll(context) }
+    runCatching { RamWidget().updateAll(context) }
+    runCatching { NetworkWidget().updateAll(context) }
+    runCatching { StorageWidget().updateAll(context) }
+    runCatching { BatteryWidget().updateAll(context) }
 }
 
 /**
@@ -117,11 +120,16 @@ private fun SummaryContent(states: List<ModuleUiState>, size: DpSize) {
 @Composable
 private fun ModuleRow(state: ModuleUiState, width: androidx.compose.ui.unit.Dp, roomy: Boolean, rowHeight: androidx.compose.ui.unit.Dp) {
     val value: Double? = state.sample?.value
+    val unit: String? = state.sample?.unit
     val isNetwork = state.id == "network"
+    // No value and no status means "still measuring" (network needs two readings);
+    // a status means the module is really unavailable.
+    val hasStatus = state.sample?.details?.containsKey("status") == true
     val valueText = when {
-        value == null -> "n/a"
-        isNetwork -> formatRate(value)
-        else -> "${value.roundToInt()}%"
+        value == null -> if (hasStatus) "n/a" else "…"
+        unit == "B/s" -> formatRate(value)
+        unit == "%" -> "${value.roundToInt()}%"
+        else -> "${value.roundToInt()} ${unit.orEmpty()}".trimEnd()
     }
     val color = when {
         value == null -> NEUTRAL
@@ -134,7 +142,7 @@ private fun ModuleRow(state: ModuleUiState, width: androidx.compose.ui.unit.Dp, 
     Column(modifier = GlanceModifier.fillMaxWidth()) {
         Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Vertical.CenterVertically) {
             Text(
-                text = labelFor(state),
+                text = moduleTitle(state.id),
                 modifier = GlanceModifier.defaultWeight(),
                 style = TextStyle(color = secondaryText(), fontSize = 12.sp),
             )
@@ -151,7 +159,7 @@ private fun ModuleRow(state: ModuleUiState, width: androidx.compose.ui.unit.Dp, 
                 height = (rowHeight - 18.dp).coerceAtLeast(14.dp),
                 maxValue = if (isNetwork) null else 100.0,
             )
-        } else if (!isNetwork) {
+        } else if (unit == "%") {
             val fraction = ((value ?: 0.0) / 100.0).coerceIn(0.0, 1.0).toFloat()
             LinearProgressIndicator(
                 progress = fraction,
@@ -161,19 +169,4 @@ private fun ModuleRow(state: ModuleUiState, width: androidx.compose.ui.unit.Dp, 
             )
         }
     }
-}
-
-/**
- * Returns the short name shown for a module in the summary.
- *
- * @param state The module's state.
- * @return A display label such as "CPU" or "Memory". Unknown modules use their own title.
- */
-private fun labelFor(state: ModuleUiState): String = when (state.id) {
-    "cpu" -> "CPU"
-    "ram" -> "Memory"
-    "storage" -> "Storage"
-    "battery" -> "Battery"
-    "network" -> "Network"
-    else -> state.title
 }
