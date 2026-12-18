@@ -27,8 +27,19 @@ class BatteryModule(private val context: Context) : StatModule {
     override val id = "battery"
     override val title = "Battery"
 
+    // Static readings never change, so they are read once and cached.
+    /** Rated capacity in mAh from the hidden PowerProfile class. Read once. */
+    private val designCapacity: Double? by lazy { designCapacityMah() }
+    /** Design charge in µAh from sysfs. Read once. */
+    private val designChargeUah: Long? by lazy { sysfsLong("charge_full_design") }
+    /** Manufacturing date (Unix seconds) from sysfs. Read once. */
+    private val manufacturingDate: Long? by lazy { sysfsLong("manufacturing_date") }
+    /** First usage date (Unix seconds) from sysfs. Read once. */
+    private val firstUsageDate: Long? by lazy { sysfsLong("first_usage_date") }
+
     /**
      * Emits a battery sample every [intervalMs] milliseconds while collected.
+     * A failing read is turned into an "unavailable" sample, so the flow keeps running.
      *
      * @param intervalMs Time between samples, in milliseconds.
      * @return A flow of samples with the charge percentage as the value.
@@ -36,7 +47,13 @@ class BatteryModule(private val context: Context) : StatModule {
     override fun samples(intervalMs: Long): Flow<Sample> = flow {
         val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
         while (true) {
-            emit(readBattery(bm))
+            // readBattery does not suspend, so catching Exception cannot swallow a cancellation.
+            val sample = try {
+                readBattery(bm)
+            } catch (e: Exception) {
+                Sample(System.currentTimeMillis(), null, "%", mapOf("status" to "Battery info not available"))
+            }
+            emit(sample)
             delay(intervalMs.milliseconds)
         }
     }.flowOn(Dispatchers.IO)
@@ -143,7 +160,7 @@ class BatteryModule(private val context: Context) : StatModule {
 
         // Optional sysfs readings (often blocked by SELinux for normal apps, so every read may be null).
         val fullUah = sysfsLong("charge_full")
-        val designUah = sysfsLong("charge_full_design")
+        val designUah = designChargeUah
         if (fullUah != null && designUah != null && fullUah > 0 && designUah > 0) {
             val wear = (100.0 * fullUah / designUah).coerceAtMost(100.0)
             details["capacity health"] = String.format(Locale.US, "%.0f %%", wear)
@@ -152,11 +169,11 @@ class BatteryModule(private val context: Context) : StatModule {
         if ("cycle count" !in details) sysfsLong("cycle_count")?.takeIf { it >= 0 }
             ?.let { details["cycle count"] = it.toString() }
         // Dates are usually seconds since the epoch.
-        sysfsLong("manufacturing_date")?.takeIf { it > 1_000_000_000 }?.let {
+        manufacturingDate?.takeIf { it > 1_000_000_000 }?.let {
             details["manufactured"] = formatDate(it)
             details["age"] = formatAge(it * 1000)
         }
-        sysfsLong("first_usage_date")?.takeIf { it > 1_000_000_000 }?.let {
+        firstUsageDate?.takeIf { it > 1_000_000_000 }?.let {
             details["first used"] = formatDate(it)
             if ("age" !in details) details["age"] = formatAge(it * 1000)
         }
@@ -169,14 +186,15 @@ class BatteryModule(private val context: Context) : StatModule {
         } else null
         if (estMah != null) details["estimated capacity"] = String.format(Locale.US, "%.0f mAh", estMah)
 
-        // Design capacity from the framework's PowerProfile (hidden API, read by reflection).
-        val design = designCapacityMah()
+        // Rated capacity from the framework's PowerProfile (hidden API, cached: it never changes).
+        val design = designCapacity
         if (design != null && "design capacity" !in details) {
             details["design capacity"] = String.format(Locale.US, "%.0f mAh", design)
         }
-        val designMah = design ?: details["design capacity"]?.substringBefore(" ")?.toDoubleOrNull()
-        if (estMah != null && designMah != null && "capacity health" !in details) {
-            val health = (100.0 * estMah / designMah).coerceAtMost(100.0)
+        // "capacity health" is absent only when the sysfs wear reading was not valid, so the
+        // rated capacity used here is always the PowerProfile value (no string parsing).
+        if (estMah != null && design != null && "capacity health" !in details) {
+            val health = (100.0 * estMah / design).coerceAtMost(100.0)
             details["estimated health"] = String.format(Locale.US, "%.0f %%", health)
         }
 
