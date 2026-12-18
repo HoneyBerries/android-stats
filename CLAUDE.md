@@ -17,7 +17,7 @@ Android system monitor (Kotlin, Jetpack Compose Material 3, Glance widget) inspi
 - `settings/SettingsRepository.kt`: DataStore settings (enabled modules, order, interval, per-module `DisplayStyle`, theme, notification flag).
 - `ui/`: `Dashboard.kt` (cards and detail pages), `Widgets.kt` (Canvas charts and gauges, `formatWithUnit`), `Colors.kt` (`severityColor`, accents, icons), `SettingsScreen.kt`. `MainActivity.kt` does navigation with a state variable, not a navigation library.
 - `service/StatsService.kt`: foreground service (`specialUse`) for the live notification; samples only while the screen is on.
-- `widget/`: Glance widget (`StatsWidget`, `StatsWidgetReceiver`). It has its own colour constants, separate from `ui/Colors.kt`.
+- `widget/`: Glance widgets. `StatsWidget` (+ `StatsWidgetReceiver`) is the Summary; `Cpu/Ram/Network/Storage/BatteryWidget` each extend `ModuleWidget` and draw only `Content()`. Shared palette, `renderGraph`/`RingGauge` bitmaps, `WidgetCard` and `formatRate` live in `WidgetCommon.kt` (separate from `ui/Colors.kt`); import them, don't copy.
 - `probe/`: Device support page. `runProbe(context)` tests which sysfs files and APIs are readable.
 
 ## Gotchas
@@ -26,9 +26,14 @@ Android system monitor (Kotlin, Jetpack Compose Material 3, Glance widget) inspi
 - `details["status"]` is reserved for the "unavailable" message. Do not use that key for ordinary data (battery uses `State`).
 - Glance has two `ColorProvider`s: `androidx.glance.color.ColorProvider(day, night)` is a function, `androidx.glance.unit.ColorProvider` is the type. `StatsWidget.kt` imports both.
 - Top-process lists and real CPU usage are deliberately out of scope (need root or Shizuku).
+- New widget checklist: class + `*Receiver` in `widget/`, `res/xml/<id>_widget_info.xml`, a `widget_<id>_description` string, a `<receiver>` in the manifest, and a line in `updateStatsWidgets` (StatsWidget.kt). Never rename `StatsWidgetReceiver`: that removes widgets users have already placed.
+- Glance has no Canvas: graphs and rings are drawn into small bitmaps (≤480×240 px, transparent background; `RemoteViews` has a memory budget, so check logcat for `TransactionTooLarge`).
+- Widgets refresh live (every 30 s) only while `StatsService` runs with the screen on; otherwise about every 30 min (`updatePeriodMillis`). History lives in `SampleHub`'s process-level `savedStates` so graphs survive pipeline restarts.
+- `Sample.extras` / `ModuleUiState.extraHistory` carry numeric side readings (network `"upload"`). Don't parse the formatted strings in `details`.
 
 ## Conventions
 - Keep code simple and commented; the author is new to Android.
 - Add dependencies through `gradle/libs.versions.toml`.
 - Edit the manifest and build files in the main session; keep delegated tasks to their own files.
 - Prefer delegating implementation work to Haiku subagents (cheaper) and review and build the result yourself.
+- When delegating files in parallel, tell subagents not to run Gradle; build once in the main session afterwards.
