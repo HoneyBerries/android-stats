@@ -66,14 +66,21 @@ fun moduleIcon(moduleId: String): ImageVector = when (moduleId) {
  * @param key the details key of the row, such as "temperature" or "upload".
  * @return the matching icon, or null when the row has no icon.
  */
-fun iconForDetail(key: String): ImageVector? = when {
-    key == "temperature" -> Icons.Filled.Thermostat
-    key == "voltage" -> Icons.Filled.Bolt
-    key == "download" -> Icons.Filled.ArrowDownward
-    key == "upload" -> Icons.Filled.ArrowUpward
-    Regex("cpu\\d+").matches(key) -> Icons.Filled.Memory
-    else -> null
+fun iconForDetail(key: String): ImageVector? {
+    // Compare case-insensitively: NetworkModule writes "Download" and "Upload".
+    val k = key.lowercase()
+    return when {
+        k == "temperature" -> Icons.Filled.Thermostat
+        k == "voltage" -> Icons.Filled.Bolt
+        k == "download" -> Icons.Filled.ArrowDownward
+        k == "upload" -> Icons.Filled.ArrowUpward
+        CORE_KEY.matches(k) -> Icons.Filled.Memory
+        else -> null
+    }
 }
+
+// Per-core CPU detail keys such as "cpu3". Compiled once, not on every row.
+private val CORE_KEY = Regex("cpu\\d+")
 
 /**
  * Returns a colour that shows how good or bad a reading is.
