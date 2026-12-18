@@ -350,10 +350,9 @@ class StatsService : Service() {
      * @return true if notifications are enabled and, on Android 13+, the permission is granted.
      */
     private fun canPostAlerts(nm: NotificationManager): Boolean {
-        if (!nm.areNotificationsEnabled()) return false
+        return nm.areNotificationsEnabled() && (Build.VERSION.SDK_INT < 33 ||
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
         // Before Android 13 the permission is not a runtime permission, so it is always allowed.
-        return Build.VERSION.SDK_INT < 33 ||
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     }
 
     /**

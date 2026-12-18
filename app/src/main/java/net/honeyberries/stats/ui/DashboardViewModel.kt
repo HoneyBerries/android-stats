@@ -36,7 +36,6 @@ data class ModuleUiState(
  *
  * @param app the application, used to reach the shared sampling pipeline.
  */
-@OptIn(ExperimentalCoroutinesApi::class)
 class DashboardViewModel(app: Application) : AndroidViewModel(app) {
 
     /**

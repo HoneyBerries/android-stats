@@ -57,7 +57,7 @@ internal fun millidegreesToCelsius(millidegrees: Long): Double? {
     } else {
         millidegrees / 1000.0
     }
-    return celsius.takeIf { it >= MIN_PLAUSIBLE_CELSIUS && it <= MAX_PLAUSIBLE_CELSIUS }
+    return celsius.takeIf { it in MIN_PLAUSIBLE_CELSIUS..MAX_PLAUSIBLE_CELSIUS }
 }
 
 /**

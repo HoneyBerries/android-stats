@@ -27,8 +27,7 @@ class SampleHubFoldTest {
 
     @Test
     fun nullValueKeepsHistoryButReplacesSample() {
-        val withHistory = foldSample(emptyState(), valueSample(1.0))
-            .let { foldSample(it, valueSample(2.0)) }
+        val withHistory = foldSample(foldSample(emptyState(), valueSample(1.0)), valueSample(2.0))
         val nullSample = valueSample(null)
 
         val result = foldSample(withHistory, nullSample)

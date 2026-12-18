@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.flowOn
 import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
 
 /** Debug switch: when true, the module behaves as if no CPU clock can be read. Keep it false when committing. */
 private const val FORCE_UNAVAILABLE = false
@@ -56,7 +57,7 @@ class CpuModule : StatModule {
                 unavailable()
             }
             emit(sample)
-            delay(intervalMs)
+            delay(intervalMs.milliseconds)
         }
     }.flowOn(Dispatchers.IO)
 

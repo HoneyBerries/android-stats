@@ -70,10 +70,9 @@ class BatteryModule(private val context: Context) : StatModule {
     private fun readBattery(bm: BatteryManager): Sample {
         val now = System.currentTimeMillis()
         // A "sticky" broadcast: registerReceiver with a null receiver just returns the last value.
-        val intent: Intent? = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        if (intent == null) {
-            return Sample(now, null, "%", mapOf("status" to "Battery info not available"))
-        }
+        val intent: Intent =
+            context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                ?: return Sample(now, null, "%", mapOf("status" to "Battery info not available"))
 
         val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
@@ -306,4 +305,4 @@ class BatteryModule(private val context: Context) : StatModule {
  * @return The reading in microamps.
  */
 internal fun normalizeCurrentUa(raw: Int): Int =
-    if (raw == Int.MIN_VALUE || raw == 0 || kotlin.math.abs(raw) >= 10_000) raw else raw * 1000
+    if (raw == Int.MIN_VALUE || raw == 0 || abs(raw) >= 10_000) raw else raw * 1000

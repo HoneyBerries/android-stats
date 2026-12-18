@@ -25,10 +25,10 @@ import androidx.glance.LocalContext
 import androidx.glance.LocalSize
 import androidx.glance.action.Action
 import androidx.glance.action.actionStartActivity
-import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.background
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
@@ -53,7 +53,6 @@ import net.honeyberries.stats.MainActivity
 import net.honeyberries.stats.core.SampleHub
 import net.honeyberries.stats.ui.ModuleUiState
 import net.honeyberries.stats.ui.thermalLevel
-import java.util.Locale
 import kotlin.math.roundToInt
 
 // ---------------------------------------------------------------------------
@@ -151,25 +150,29 @@ fun trackColor(): ColorProvider = ColorProvider(TRACK_DAY, TRACK_NIGHT)
  * @return Green, amber, orange or red, depending on the value.
  */
 fun severity(moduleId: String, percent: Double): Color =
-    if (moduleId == "thermal") {
-        when (thermalLevel(percent)) {
-            0 -> GREEN
-            1 -> AMBER
-            2 -> ORANGE
-            else -> RED
+    when (moduleId) {
+        "thermal" -> {
+            when (thermalLevel(percent)) {
+                0 -> GREEN
+                1 -> AMBER
+                2 -> ORANGE
+                else -> RED
+            }
         }
-    } else if (moduleId == "battery") {
-        when {
-            percent <= 20.0 -> RED
-            percent <= 40.0 -> ORANGE
-            else -> GREEN
+        "battery" -> {
+            when {
+                percent <= 20.0 -> RED
+                percent <= 40.0 -> ORANGE
+                else -> GREEN
+            }
         }
-    } else {
-        when {
-            percent < 50.0 -> GREEN
-            percent <= 75.0 -> AMBER
-            percent <= 90.0 -> ORANGE
-            else -> RED
+        else -> {
+            when {
+                percent < 50.0 -> GREEN
+                percent <= 75.0 -> AMBER
+                percent <= 90.0 -> ORANGE
+                else -> RED
+            }
         }
     }
 
