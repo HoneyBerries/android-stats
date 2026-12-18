@@ -1,12 +1,14 @@
 package net.honeyberries.stats.widget
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Shader
+import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -21,7 +23,9 @@ import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
 import androidx.glance.LocalSize
+import androidx.glance.action.Action
 import androidx.glance.action.actionStartActivity
+import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.SizeMode
@@ -381,16 +385,32 @@ fun RingGauge(
  * Shows a rounded card that fills the widget and opens the app when tapped.
  * Every widget draws its content inside one of these.
  *
+ * @param route The module id to open on tap (such as "cpu"), or null to open the Overview.
+ *   Each module gets its own data URI, so their PendingIntents do not collide.
  * @param content The widget content to draw inside the card, centred.
  */
 @Composable
-fun WidgetCard(content: @Composable () -> Unit) {
+fun WidgetCard(route: String? = null, content: @Composable () -> Unit) {
+    val onClick: Action = if (route == null) {
+        actionStartActivity<MainActivity>()
+    } else {
+        actionStartActivity(
+            Intent(LocalContext.current, MainActivity::class.java)
+                .setData(Uri.parse("stats://module/$route"))
+                .putExtra(MainActivity.EXTRA_ROUTE, route)
+                .addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP,
+                ),
+        )
+    }
     Box(
         modifier = GlanceModifier
             .fillMaxSize()
             .background(day = WIDGET_SURFACE_DAY, night = WIDGET_SURFACE_NIGHT)
             .cornerRadius(20.dp)
-            .clickable(actionStartActivity<MainActivity>()),
+            .clickable(onClick),
         contentAlignment = Alignment.Center,
     ) {
         content()
@@ -505,7 +525,7 @@ abstract class ModuleWidget(
         provideContent {
             val live by hub.states.collectAsState(initial = snapshot)
             val state = live.firstOrNull { it.id == moduleId }
-            WidgetCard {
+            WidgetCard(route = moduleId) {
                 when {
                     state == null -> WidgetMessage("Turn on $displayName in Stats")
                     state.sample?.value == null && state.sample?.details?.containsKey("status") == true ->

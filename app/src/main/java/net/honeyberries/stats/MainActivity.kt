@@ -1,6 +1,7 @@
 package net.honeyberries.stats
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -29,6 +30,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +67,17 @@ import net.honeyberries.stats.ui.theme.StatsTheme
  */
 class MainActivity : ComponentActivity() {
     /**
+     * A page requested by a widget tap (a module id), or null. The UI reads it, opens that page
+     * and clears it again.
+     */
+    private val requestedRoute = mutableStateOf<String?>(null)
+
+    companion object {
+        /** Intent extra holding the module id to open, such as "cpu". Absent means no specific page. */
+        const val EXTRA_ROUTE = "route"
+    }
+
+    /**
      * Sets up edge-to-edge drawing, restarts the notification service if needed,
      * and shows the app UI.
      *
@@ -72,6 +86,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Only read the widget's route on a fresh start. After a rotation the intent still
+        // carries it, and reading it again would reset the page the user is on.
+        if (savedInstanceState == null) {
+            requestedRoute.value = intent?.getStringExtra(EXTRA_ROUTE)
+        }
         // If the live notification is switched on, make sure its service is running.
         lifecycleScope.launch {
             val on = SettingsRepository(applicationContext).settings.first().notificationEnabled
@@ -79,7 +98,18 @@ class MainActivity : ComponentActivity() {
                 checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
             if (on && allowed) StatsService.start(this@MainActivity)
         }
-        setContent { StatsApp() }
+        setContent { StatsApp(requestedRoute) }
+    }
+
+    /**
+     * Called when a widget tap reaches an activity that is already running (needs singleTop
+     * launch mode to be delivered here; otherwise onCreate handles it).
+     *
+     * @param intent the new intent that started the activity again.
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        requestedRoute.value = intent.getStringExtra(EXTRA_ROUTE)
     }
 }
 
@@ -94,9 +124,12 @@ private const val MAX_BAR_MODULES = 4
 /**
  * Root of the app. Reads the saved settings, picks light or dark mode, and applies the
  * colour palette to everything inside.
+ *
+ * @param requestedRoute a page to open when a widget was tapped (a module id), or null.
+ *   The activity owns this state; the scaffold clears it once the page is open.
  */
 @Composable
-fun StatsApp() {
+fun StatsApp(requestedRoute: MutableState<String?>) {
     val context = LocalContext.current
     val repo = remember { SettingsRepository(context.applicationContext) }
     // null until DataStore has loaded the first value. Starting with null (not defaults) avoids
@@ -120,7 +153,7 @@ fun StatsApp() {
     }
 
     StatsTheme(darkTheme = dark, palette = loaded.palette) {
-        MainScaffold(repo, loaded)
+        MainScaffold(repo, loaded, requestedRoute)
     }
 }
 
@@ -130,14 +163,24 @@ fun StatsApp() {
  *
  * @param repo the settings store, passed on to the Settings page.
  * @param settings the user's current settings, used to pick which pages and tabs appear.
+ * @param requestedRoute a page requested by a widget tap, or null. Opened once, then cleared.
  */
 @Composable
-private fun MainScaffold(repo: SettingsRepository, settings: AppSettings) {
+private fun MainScaffold(repo: SettingsRepository, settings: AppSettings, requestedRoute: MutableState<String?>) {
     val vm: DashboardViewModel = viewModel()
     val states by vm.uiState.collectAsState()
 
     // Which page is showing. Simple state variable instead of a navigation library.
     var route by rememberSaveable { mutableStateOf(ROUTE_OVERVIEW) }
+
+    // A widget tap asked for a page: open it, then clear the request so it does not fire again.
+    val request = requestedRoute.value
+    LaunchedEffect(request) {
+        if (request != null) {
+            route = request
+            requestedRoute.value = null
+        }
+    }
 
     val enabled = settings.enabledInOrder
     val barModules = enabled.take(MAX_BAR_MODULES)
