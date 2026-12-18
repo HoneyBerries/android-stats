@@ -20,6 +20,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -82,7 +84,15 @@ fun OverviewScreen(states: List<ModuleUiState>, onOpen: (String) -> Unit) {
  */
 @Composable
 private fun ModuleCard(state: ModuleUiState, onClick: () -> Unit) {
-    StatCard(accent = accentColor(state.id), onClick = onClick) {
+    // Merge the card's children into one TalkBack node, so it reads e.g. "CPU, 43%".
+    val sample = state.sample
+    val valueText = sample?.value?.let { formatWithUnit(it, sample.unit) } ?: "not available"
+    val description = "${moduleTitle(state.id)}, $valueText"
+    StatCard(
+        modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = description },
+        accent = accentColor(state.id),
+        onClick = onClick,
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ModuleIconBubble(moduleIcon(state.id), accentColor(state.id), size = 40.dp)
             Spacer(Modifier.width(12.dp))

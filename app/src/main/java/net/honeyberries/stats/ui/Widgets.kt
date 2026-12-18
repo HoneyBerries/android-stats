@@ -36,6 +36,10 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.util.Locale
@@ -132,13 +136,15 @@ fun ModuleIconBubble(icon: ImageVector, tint: Color, size: Dp = 36.dp) {
 
 /**
  * Draws a small filled dot, used as a status light on card headers.
+ * The dot is decorative: it is hidden from TalkBack, because the card's own
+ * content description already carries the value.
  *
  * @param color the colour of the dot.
  * @param modifier optional modifier applied to the dot.
  */
 @Composable
 fun StatusDot(color: Color, modifier: Modifier = Modifier) {
-    Box(modifier.size(10.dp).clip(CircleShape).background(color))
+    Box(modifier.size(10.dp).clip(CircleShape).background(color).clearAndSetSemantics {})
 }
 
 /**
@@ -167,7 +173,7 @@ fun StatCard(
     val border = accent?.copy(alpha = 0.25f) ?: MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
     val base = modifier.fillMaxWidth().clip(shape).background(background).border(1.dp, border, shape)
     Column(
-        (if (onClick != null) base.clickable(onClick = onClick) else base).padding(18.dp),
+        (if (onClick != null) base.clickable(role = Role.Button, onClick = onClick) else base).padding(18.dp),
     ) { content() }
 }
 
@@ -403,7 +409,8 @@ fun LineChart(
         else -> maxOf(hi, 1e-9)
     }
     val flat = !fixedScale && hi - lo < 1e-9
-    Box(modifier) {
+    val description = "History chart, min ${formatWithUnit(lo, unit)}, max ${formatWithUnit(hi, unit)}"
+    Box(modifier.semantics { contentDescription = description }) {
         Canvas(Modifier.fillMaxSize()) {
             // Baseline so the chart area is visible even before data arrives.
             drawLine(grid, Offset(0f, size.height), Offset(size.width, size.height), strokeWidth = 2f)

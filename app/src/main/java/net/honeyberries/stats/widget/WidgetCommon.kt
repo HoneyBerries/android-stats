@@ -272,6 +272,7 @@ fun renderGraph(
  * @param second An optional second line drawn on the same scale.
  * @param secondColor The colour of the second line.
  * @param modifier Extra modifiers for the image.
+ * @param contentDescription Text read aloud for the graph, or null to hide it from accessibility services.
  */
 @Composable
 fun GraphImage(
@@ -283,6 +284,7 @@ fun GraphImage(
     second: List<Double>? = null,
     secondColor: Color = color,
     modifier: GlanceModifier = GlanceModifier,
+    contentDescription: String? = null,
 ) {
     val density = LocalContext.current.resources.displayMetrics.density
     if (values.size < 2) {
@@ -299,7 +301,7 @@ fun GraphImage(
     )
     Image(
         provider = ImageProvider(bitmap),
-        contentDescription = null,
+        contentDescription = contentDescription,
         contentScale = ContentScale.FillBounds,
         modifier = modifier.width(width).height(height),
     )
@@ -339,14 +341,21 @@ fun renderRing(fraction: Double, color: Color, sizePx: Int, trackColor: Color = 
  * @param color The colour of the filled part of the ring.
  * @param centerText The text shown in the middle of the ring.
  * @param diameter The width and height of the gauge in dp.
+ * @param contentDescription Text read aloud for the ring image, or null to hide it from accessibility services.
  */
 @Composable
-fun RingGauge(fraction: Double, color: Color, centerText: String, diameter: androidx.compose.ui.unit.Dp) {
+fun RingGauge(
+    fraction: Double,
+    color: Color,
+    centerText: String,
+    diameter: androidx.compose.ui.unit.Dp,
+    contentDescription: String? = null,
+) {
     val density = LocalContext.current.resources.displayMetrics.density
     Box(modifier = GlanceModifier.width(diameter).height(diameter), contentAlignment = Alignment.Center) {
         Image(
             provider = ImageProvider(renderRing(fraction, color, (diameter.value * density).roundToInt())),
-            contentDescription = null,
+            contentDescription = contentDescription,
             modifier = GlanceModifier.width(diameter).height(diameter),
         )
         Text(
