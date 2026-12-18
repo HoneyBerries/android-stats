@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
+import android.os.Build
 import net.honeyberries.stats.core.Sample
 import net.honeyberries.stats.core.StatModule
 import kotlinx.coroutines.Dispatchers
@@ -11,6 +12,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import java.text.DateFormat
+import java.util.Date
 import java.util.Locale
 
 /** Reports battery percent, with temperature, voltage, current etc. as details. */
@@ -92,6 +95,127 @@ class BatteryModule(private val context: Context) : StatModule {
             // Ignore: not all devices support this.
         }
 
+        addLongTermHealth(bm, intent, percent, details)
+
         return Sample(now, percent, "%", details)
+    }
+
+    /**
+     * Wear, cycle count, age and other long-term health readings.
+     * Most of these need Android 14 (API 34) and a battery fuel gauge that reports them,
+     * so each one is optional and simply omitted when the device does not provide it.
+     */
+    private fun addLongTermHealth(
+        bm: BatteryManager,
+        intent: Intent,
+        percent: Double?,
+        details: MutableMap<String, String>,
+    ) {
+        if (Build.VERSION.SDK_INT >= 34) {
+            // Charge cycles, from the sticky broadcast (-1 or missing = unknown).
+            val cycles = intent.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT, -1)
+            if (cycles >= 0) details["cycle count"] = cycles.toString()
+        }
+
+        // Optional sysfs readings (often blocked by SELinux for normal apps, so every read may be null).
+        val fullUah = sysfsLong("charge_full")
+        val designUah = sysfsLong("charge_full_design")
+        if (fullUah != null && designUah != null && fullUah > 0 && designUah > 0) {
+            val wear = (100.0 * fullUah / designUah).coerceAtMost(100.0)
+            details["capacity health"] = String.format(Locale.US, "%.0f %%", wear)
+            details["design capacity"] = String.format(Locale.US, "%.0f mAh", designUah / 1000.0)
+        }
+        if ("cycle count" !in details) sysfsLong("cycle_count")?.takeIf { it >= 0 }
+            ?.let { details["cycle count"] = it.toString() }
+        // Dates are usually seconds since the epoch.
+        sysfsLong("manufacturing_date")?.takeIf { it > 1_000_000_000 }?.let {
+            details["manufactured"] = formatDate(it)
+            details["age"] = formatAge(it * 1000)
+        }
+        sysfsLong("first_usage_date")?.takeIf { it > 1_000_000_000 }?.let {
+            details["first used"] = formatDate(it)
+            if ("age" !in details) details["age"] = formatAge(it * 1000)
+        }
+
+        // Estimated full capacity: charge counter (µAh) divided by the current charge fraction.
+        // Only trustworthy when the level is well above 0, so ignore very low levels.
+        val counterUah = prop(bm, BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
+        val estMah = if (counterUah != null && counterUah > 0 && percent != null && percent >= 10.0) {
+            counterUah / 1000.0 / (percent / 100.0)
+        } else null
+        if (estMah != null) details["estimated capacity"] = String.format(Locale.US, "%.0f mAh", estMah)
+
+        // Design capacity from the framework's PowerProfile (hidden API, read by reflection).
+        val design = designCapacityMah()
+        if (design != null && "design capacity" !in details) {
+            details["design capacity"] = String.format(Locale.US, "%.0f mAh", design)
+        }
+        val designMah = design ?: details["design capacity"]?.substringBefore(" ")?.toDoubleOrNull()
+        if (estMah != null && designMah != null && "capacity health" !in details) {
+            val health = (100.0 * estMah / designMah).coerceAtMost(100.0)
+            details["estimated health"] = String.format(Locale.US, "%.0f %%", health)
+        }
+
+        // Energy still in the battery, in nWh (Long.MIN_VALUE = unsupported).
+        try {
+            val nwh = bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_ENERGY_COUNTER)
+            if (nwh != Long.MIN_VALUE && nwh > 0) {
+                details["energy"] = String.format(Locale.US, "%.2f Wh", nwh / 1e9)
+            }
+        } catch (e: Exception) { /* not supported */ }
+
+        // Chemistry (e.g. "Li-ion") and what the device is plugged into.
+        intent.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY)?.takeIf { it.isNotBlank() }
+            ?.let { details["technology"] = it }
+        val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
+        val source = when {
+            plugged and BatteryManager.BATTERY_PLUGGED_AC != 0 -> "AC"
+            plugged and BatteryManager.BATTERY_PLUGGED_USB != 0 -> "USB"
+            plugged and BatteryManager.BATTERY_PLUGGED_WIRELESS != 0 -> "Wireless"
+            else -> null
+        }
+        if (source != null) details["power source"] = source
+    }
+
+    /** Reads an int battery property, or null when unsupported or it throws. */
+    private fun prop(bm: BatteryManager, id: Int): Int? = try {
+        bm.getIntProperty(id).takeIf { it != Int.MIN_VALUE }
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun formatDate(epochSeconds: Long): String =
+        DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(epochSeconds * 1000))
+
+    /** Reads a number from /sys/class/power_supply/battery/<name>; null if missing or unreadable. */
+    private fun sysfsLong(name: String): Long? = try {
+        java.io.File("/sys/class/power_supply/battery/$name").readText().trim().toLongOrNull()
+    } catch (e: Exception) {
+        null
+    }
+
+    /** "1 y 3 mo" style age from a start time in ms. */
+    private fun formatAge(startMs: Long): String {
+        val days = ((System.currentTimeMillis() - startMs) / 86_400_000L).coerceAtLeast(0)
+        val years = days / 365
+        val months = (days % 365) / 30
+        return when {
+            years > 0 -> "$years y $months mo"
+            months > 0 -> "$months mo"
+            else -> "$days d"
+        }
+    }
+
+    /**
+     * Rated battery capacity in mAh from the hidden PowerProfile class.
+     * Returns null if the reflection fails or the value looks bogus (some devices report 0 or 1000).
+     */
+    private fun designCapacityMah(): Double? = try {
+        val cls = Class.forName("com.android.internal.os.PowerProfile")
+        val profile = cls.getConstructor(Context::class.java).newInstance(context)
+        val mah = cls.getMethod("getBatteryCapacity").invoke(profile) as Double
+        mah.takeIf { it > 500 }
+    } catch (e: Throwable) {
+        null
     }
 }
