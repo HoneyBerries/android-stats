@@ -71,3 +71,18 @@ fun formatGb(bytes: Long, wholeFrom: Double): String {
     return if (oneDecimal.toDouble() >= wholeFrom) String.format(Locale.US, "%.0f GB", gb)
     else "$oneDecimal GB"
 }
+
+/**
+ * Formats a duration in milliseconds as hours and minutes, e.g. "1 h 20 min" or "35 min".
+ * Seconds are dropped (the value is rounded down to whole minutes). Hours are shown only when
+ * there is at least one. Negative input is clamped to "0 min".
+ *
+ * @param ms The duration in milliseconds.
+ * @return The duration as short text.
+ */
+fun formatDuration(ms: Long): String {
+    val totalMinutes = (ms / 60_000L).coerceAtLeast(0L)
+    val hours = totalMinutes / 60
+    val minutes = totalMinutes % 60
+    return if (hours > 0) "$hours h $minutes min" else "$minutes min"
+}

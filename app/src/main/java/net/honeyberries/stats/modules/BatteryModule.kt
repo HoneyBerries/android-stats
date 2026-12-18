@@ -8,6 +8,7 @@ import android.os.BatteryManager
 import android.os.Build
 import net.honeyberries.stats.core.Sample
 import net.honeyberries.stats.core.StatModule
+import net.honeyberries.stats.core.formatDuration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.flowOn
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
 
 /**
@@ -97,6 +99,11 @@ class BatteryModule(private val context: Context) : StatModule {
             BatteryManager.BATTERY_STATUS_NOT_CHARGING -> "Not charging"
             else -> "Unknown"
         }
+        // Estimated time to full, only while charging. Returns -1 when unknown, so the row is left out then.
+        if (charging) {
+            val toFullMs = bm.computeChargeTimeRemaining()
+            if (toFullMs >= 0) details["time to full"] = formatDuration(toFullMs)
+        }
         val health = intent.getIntExtra(BatteryManager.EXTRA_HEALTH, BatteryManager.BATTERY_HEALTH_UNKNOWN)
         details["health"] = when (health) {
             BatteryManager.BATTERY_HEALTH_GOOD -> "Good"
@@ -109,15 +116,17 @@ class BatteryModule(private val context: Context) : StatModule {
         }
 
         // CURRENT_NOW is in microamps; Integer.MIN_VALUE means "not supported".
-        try {
-            val current = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
-            if (current != Int.MIN_VALUE) {
-                details["current"] = "${current / 1000} mA"
-            } else {
-                details["current"] = "Not supported"
-            }
+        val currentUa: Int = try {
+            bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
         } catch (e: Exception) {
-            details["current"] = "Not supported"
+            Int.MIN_VALUE
+        }
+        details["current"] = if (currentUa != Int.MIN_VALUE) "${currentUa / 1000} mA" else "Not supported"
+
+        // Power = |voltage (V) x current (A)|. Only shown when both readings are valid.
+        if (voltage > 0 && currentUa != Int.MIN_VALUE) {
+            val watts = (voltage / 1000.0) * (abs(currentUa) / 1_000_000.0)
+            details["power"] = String.format(Locale.US, "%.1f W", watts)
         }
         try {
             val counter = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)

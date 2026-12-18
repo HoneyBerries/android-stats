@@ -111,4 +111,31 @@ class FormatTest {
         assertEquals("4 GB", formatGb(fourGb, wholeFrom = 4.0))
         assertEquals("3.5 GB", formatGb(threeAndAHalfGb, wholeFrom = 4.0))
     }
+
+    // ---- formatDuration ----
+
+    @Test
+    fun duration_zeroAndNegativeShowZeroMinutes() {
+        assertEquals("0 min", formatDuration(0L))
+        assertEquals("0 min", formatDuration(-5_000L))
+    }
+
+    @Test
+    fun duration_secondsAreDroppedBelowAMinute() {
+        assertEquals("0 min", formatDuration(59_999L))
+        assertEquals("1 min", formatDuration(60_000L))
+    }
+
+    @Test
+    fun duration_minutesOnlyBelowAnHour() {
+        assertEquals("35 min", formatDuration(35L * 60_000))
+        assertEquals("59 min", formatDuration(59L * 60_000 + 59_999))
+    }
+
+    @Test
+    fun duration_hoursAndMinutes() {
+        assertEquals("1 h 0 min", formatDuration(60L * 60_000))
+        assertEquals("1 h 20 min", formatDuration(80L * 60_000))
+        assertEquals("25 h 0 min", formatDuration(25L * 60 * 60_000))
+    }
 }
