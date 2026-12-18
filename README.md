@@ -1,84 +1,67 @@
 # Stats for Android
 
-A colourful system monitor for Android, inspired by the macOS menu bar app [Stats by exelban](https://github.com/exelban/stats). It shows CPU, memory, storage, battery and network at a glance, and you choose what to show and how it looks.
+A system monitor for Android that shows CPU, memory, storage, battery and network activity at a glance. Modules are configurable, colour-coded by severity, and available in the app, a live notification and home-screen widgets.
 
-It needs **no root and no Shizuku**. Everything it shows comes from normal Android APIs.
+It requires **no root and no Shizuku**. All data comes from standard Android APIs.
 
-This is my first Android project, so expect rough edges.
+## Features
 
-| Overview | Dark mode |
-|---|---|
-| ![Overview in light mode](docs/screenshots/overview-light.png) | ![Overview in dark mode](docs/screenshots/overview-dark.png) |
+- **Five modules:** CPU, Memory, Storage, Battery and Network, each with a detail page, history chart and breakdown.
+- **Severity colouring:** values shift from green through amber and orange to red as they rise. Battery is inverted, so a low charge reads as red.
+- **Configurable:** enable, disable and reorder modules; choose a display style per module (text, bar, line chart, ring, tachometer or speed); set the update interval; select a light, dark or system theme.
+- **Live notification:** an optional notification with a one-line summary, expandable to one line per module. It updates only while the screen is on to conserve battery.
+- **Home-screen widgets:** a Summary widget plus individual CPU, Memory, Network, Storage and Battery widgets. Widgets refresh about every 30 seconds while the notification service is running with the screen on, and roughly every 30 minutes otherwise.
+- **Device support report:** Settings → Device support tests which sensors and APIs your device exposes, and the report can be copied.
 
-| Settings | Home-screen widget |
-|---|---|
-| ![Settings screen](docs/screenshots/settings.png) | ![Home-screen widget](docs/screenshots/home-widget.png) |
+## CPU reading
 
-*Screenshots were taken on an Android emulator, so the CPU value reads 0% there.*
+Android blocks normal apps from reading real CPU usage (`/proc/stat` is inaccessible since Android 8). The CPU module therefore reports **clock position**: how far each core's current frequency sits between its minimum and maximum, averaged across cores. The details list the frequency of each cluster and core.
 
-## What it does
+Whether frequency files are readable varies by device. Where they are not, the CPU card shows "Not available on this device". Use **Device support** to see what your device allows.
 
-- **Five modules:** CPU, Memory, Storage, Battery and Network, each with its own page, history chart and details.
-- **Colour that means something:** values shift from green to amber, orange and red as they rise. Battery works the other way round, so a low battery is red.
-- **Configurable:** turn modules on or off, reorder them, pick a display style for each one (text, bar, line chart, ring, tachometer or speed), change the update interval, and choose a light, dark or system theme.
-- **Live notification:** an optional notification with a one-line summary, expandable to one line per module. It only updates while the screen is on, to save battery.
-- **Home-screen widget:** coloured bars for each module. Add it from Settings → "Add widget to home screen". It updates live while the notification is switched on, and otherwise about every 30 minutes.
-- **Device support page:** Settings → Device support tests which sensors your phone allows and lets you copy the report.
+## Limitations
 
-## About the CPU number
+- **CPU usage percentage and top processes:** other apps' processes are hidden from normal apps; only root or Shizuku can read them, which this project deliberately avoids.
+- **GPU load and CPU/GPU temperature:** not accessible to normal apps. Battery temperature is available.
+- **Per-app network usage:** the Network module reports total device throughput only.
 
-Android stops normal apps from reading real CPU usage (`/proc/stat` is blocked since Android 8). So instead of a usage percentage, the CPU module shows **clock speed**: how far each core's current frequency sits between its minimum and maximum, averaged across cores. The details list the frequency for each cluster and core.
+## Requirements
 
-Whether a phone lets apps read those frequency files varies by device. If yours doesn't, the CPU card says "Not available on this device". Use **Device support** to see exactly what your phone allows.
+- Android 11 (API 30) or newer
+- To build: Android Studio (current stable) or the Android SDK, with JDK 17 or newer
 
-## What it can't show
-
-- **CPU usage percentage and top processes.** Android hides other apps' processes from normal apps. Only root or Shizuku can read them, and this app deliberately avoids both.
-- **GPU load and CPU or GPU temperature** (blocked for normal apps). Battery temperature works.
-- **System-wide per-app network usage.** The network card shows total device traffic speed.
-
-## Install
-
-You need Android 11 or newer (API 30).
-
-1. Plug in your phone with USB debugging turned on.
-2. Build and install:
-
-   ```
-   ./gradlew :app:assembleDebug
-   adb install -r app/build/outputs/apk/debug/app-debug.apk
-   ```
-
-   Or open the folder in Android Studio and press Run.
-
-## Build from source
-
-- Android Studio (current stable) or the Android SDK with JDK 17 or newer.
-- Open the project folder and let Gradle sync, or run `./gradlew :app:assembleDebug`.
-- Kotlin, Jetpack Compose (Material 3) and Jetpack Glance for the widget.
-
-### Everyday commands
+## Build and install
 
 ```bash
-./gradlew :app:assembleDebug     # compile and package -> app/build/outputs/apk/debug/app-debug.apk
-./gradlew clean                  # delete build output (use when builds act weird)
-./gradlew tasks                  # list every available task
-adb devices                      # list connected phones and emulators
-adb install -r app/build/outputs/apk/debug/app-debug.apk   # install (-r replaces an existing install)
-adb logcat -d -s AndroidRuntime:E                          # show crash logs
+./gradlew :app:assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-`:app:assembleDebug` means the `assembleDebug` task in the `app` module. A debug build is signed with an auto-generated debug key, so it is fine for testing but not for publishing.
+Alternatively, open the project in Android Studio and run it on a device or emulator. Debug builds are signed with the auto-generated debug key and are intended for testing, not distribution.
 
-## How it's organised
+### Useful commands
 
-- `core/` holds the module interface and `SampleHub`, a single shared sampler that the app, the notification and the widget all read from.
-- `modules/` has one reader per metric (CPU, Memory, Storage, Battery, Network).
-- `ui/` has the screens, charts and colour rules.
-- `settings/` stores your choices with DataStore.
-- `service/` is the live notification, and `widget/` is the home-screen widget.
-- `probe/` powers the Device support page.
+```bash
+./gradlew clean                                  # remove build output
+./gradlew tasks                                  # list available tasks
+adb devices                                      # list connected devices and emulators
+adb logcat -d -s AndroidRuntime:E                # show crash logs
+```
+
+## Project structure
+
+Built with Kotlin, Jetpack Compose (Material 3) and Jetpack Glance.
+
+| Directory | Purpose |
+|---|---|
+| `core/` | Module interface and `SampleHub`, the single shared sampler used by the app, notification and widgets |
+| `modules/` | One reader per metric (CPU, Memory, Storage, Battery, Network) |
+| `ui/` | Screens, charts and colour rules |
+| `settings/` | User preferences stored with DataStore |
+| `service/` | Foreground service for the live notification |
+| `widget/` | Glance home-screen widgets |
+| `probe/` | Device support report |
 
 ## Status
 
-Early and unfinished. It has been tested on an Android emulator only so far, and there are no automated tests yet. Ideas for later: threshold alerts like the macOS app's, more widget sizes, and a proper app icon.
+Under active development. It has been tested on an Android emulator only, and there are no automated tests yet. Planned: threshold alerts, additional widget sizes and a custom app icon.
