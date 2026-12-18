@@ -231,7 +231,11 @@ class StatsService : Service() {
         val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
         val percent = if (level >= 0 && scale > 0) level * 100.0 / scale else null
-        val charging = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+        // Use the real charge state, not "plugged in": a weak charger that still drains the battery
+        // must not count as charging, or the low-battery alert would never fire.
+        val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+            status == BatteryManager.BATTERY_STATUS_FULL
         val (toPost, newFired) = evaluateAlerts(
             percent, charging, settings.chargeLimitAlert, settings.lowBatteryAlert, firedAlerts,
         )
