@@ -10,6 +10,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.SharedFlow
@@ -25,9 +26,16 @@ import net.honeyberries.stats.modules.allModules
 import net.honeyberries.stats.settings.DisplayStyle
 import net.honeyberries.stats.settings.SettingsRepository
 import net.honeyberries.stats.ui.ModuleUiState
+import java.io.File
 
 /** Number of past values kept per module (and per extra key) for graphs. */
 internal const val HISTORY_SIZE = 60
+
+/** Name of the file in the app's private files directory that holds the saved graph history. */
+private const val HISTORY_FILE_NAME = "history.txt"
+
+/** Minimum time between two history writes, so sampling does not write to disk on every tick. */
+private const val SAVE_INTERVAL_MS = 60_000L
 
 /**
  * Folds one new [sample] into a module's UI state: appends the value and extras to the
@@ -75,9 +83,72 @@ class SampleHub private constructor(context: Context) {
 
     // Only the application context is used, and it is not stored as a field of its own
     // (this class is held in a static, so a Context field would be flagged as a leak).
+    private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val repo = SettingsRepository(context.applicationContext)
-    private val modules = allModules(context.applicationContext)
+    private val repo = SettingsRepository(appContext)
+    private val modules = allModules(appContext)
+
+    /** File that holds the saved graph history across process death and reboot. */
+    private val historyFile = File(appContext.filesDir, HISTORY_FILE_NAME)
+
+    /** Time of the last history write started, in epoch ms. Zero means nothing saved yet. */
+    @Volatile private var lastSaveMs = 0L
+
+    init {
+        // Restore the saved history so graphs are not empty right after a restart. This is a
+        // quick synchronous read of one small file. Any failure just means starting with no history.
+        try {
+            val text = if (historyFile.exists()) historyFile.readText() else ""
+            val loaded = decodeHistory(text, System.currentTimeMillis())
+            for (module in modules) {
+                val saved = loaded[module.id] ?: continue
+                // Only fill in modules that have no live state yet, so nothing in memory is overwritten.
+                if (!savedStates.containsKey(module.id)) {
+                    savedStates[module.id] = ModuleUiState(
+                        module.id, module.title, null, saved.first, DisplayStyle.TEXT, saved.second,
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            // Unreadable or corrupt file: ignore it and start with empty history.
+        }
+    }
+
+    /**
+     * Writes the history to disk if at least [SAVE_INTERVAL_MS] passed since the last write.
+     * The snapshot is taken now, and the file write runs on the IO dispatcher. Marked synchronized
+     * because several module flows can call it at the same time.
+     */
+    @Synchronized
+    private fun maybeSave() {
+        val now = System.currentTimeMillis()
+        if (now - lastSaveMs < SAVE_INTERVAL_MS) return
+        lastSaveMs = now
+        // Copy the values into a plain map now, so the background write sees a consistent view.
+        val snapshot: Map<String, Pair<List<Double>, Map<String, List<Double>>>> =
+            savedStates.mapValues { (_, s) -> Pair(s.history, s.extraHistory) }
+        scope.launch(Dispatchers.IO) { writeHistory(snapshot, now) }
+    }
+
+    /**
+     * Writes the encoded history to a temp file, then renames it over [historyFile]. The rename
+     * keeps the old file intact if the write fails part way. Failures are ignored.
+     *
+     * @param snapshot The histories to save, keyed by module id.
+     * @param savedAtMs Time of the save, stored in the file header.
+     */
+    private fun writeHistory(
+        snapshot: Map<String, Pair<List<Double>, Map<String, List<Double>>>>,
+        savedAtMs: Long,
+    ) {
+        try {
+            val tmp = File(appContext.filesDir, "$HISTORY_FILE_NAME.tmp")
+            tmp.writeText(encodeHistory(snapshot, savedAtMs))
+            tmp.renameTo(historyFile)
+        } catch (e: Exception) {
+            // Saving is best effort. A failed write just means the graph is restored from an older save.
+        }
+    }
 
     /**
      * Builds the combined state stream for the chosen modules. Each module's samples are folded
@@ -107,7 +178,10 @@ class SampleHub private constructor(context: Context) {
                     true
                 }
                 .runningFold(start) { state, sample ->
-                    foldSample(state, sample).also { savedStates[module.id] = it }
+                    foldSample(state, sample).also {
+                        savedStates[module.id] = it
+                        maybeSave()
+                    }
                 }
         }
         return combine(perModule) { it.toList() }
