@@ -35,6 +35,12 @@ class ThermalLevelTest {
     }
 
     @Test
+    fun thermalLevel_nanIsNeutralNotRed() {
+        // NaN fails every comparison, so without a guard it fell through to red (3).
+        assertEquals(0, thermalLevel(Double.NaN))
+    }
+
+    @Test
     fun thermalLevel_justAbove45IsRed() {
         assertEquals(3, thermalLevel(45.001))
         assertEquals(3, thermalLevel(60.0))

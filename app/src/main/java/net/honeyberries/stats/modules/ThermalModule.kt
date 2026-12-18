@@ -41,15 +41,22 @@ internal fun thermalStatusName(status: Int): String = when (status) {
 }
 
 /**
- * Converts a thermal zone reading from millidegrees Celsius to degrees Celsius.
- * Returns null when the value is outside [MIN_PLAUSIBLE_CELSIUS]..[MAX_PLAUSIBLE_CELSIUS],
+ * Converts a thermal zone reading to degrees Celsius.
+ * Most kernels write millidegrees (38500 for 38.5 °C), but some write whole degrees (38 for 38 °C).
+ * Values with an absolute value under 1000 are taken as whole °C; anything else is divided by 1000.
+ * Returns null when the result is outside [MIN_PLAUSIBLE_CELSIUS]..[MAX_PLAUSIBLE_CELSIUS],
  * which filters out sensors that report garbage (such as -273000 or a huge number).
  *
- * @param millidegrees The raw value from a `temp` file, such as 38500 for 38.5 °C.
+ * @param millidegrees The raw value from a `temp` file, such as 38500 or 38.
  * @return The temperature in °C, or null if it is implausible.
  */
 internal fun millidegreesToCelsius(millidegrees: Long): Double? {
-    val celsius = millidegrees / 1000.0
+    // Written as a range check rather than abs(), because abs(Long.MIN_VALUE) overflows.
+    val celsius = if (millidegrees > -1000L && millidegrees < 1000L) {
+        millidegrees.toDouble()
+    } else {
+        millidegrees / 1000.0
+    }
     return celsius.takeIf { it >= MIN_PLAUSIBLE_CELSIUS && it <= MAX_PLAUSIBLE_CELSIUS }
 }
 
@@ -150,7 +157,8 @@ class ThermalModule(private val context: Context) : StatModule {
             // Ignore: headroom is optional.
         }
         lastHeadroom?.let { headroom ->
-            details["Headroom"] = String.format(Locale.US, "%.0f %%", headroom * 100.0)
+            // The API value is "fraction of the throttling limit used", so the label says load, not headroom.
+            details["Throttle load"] = String.format(Locale.US, "%.0f %%", headroom * 100.0)
             extras["headroom"] = headroom.toDouble()
         }
 

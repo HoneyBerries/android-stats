@@ -37,11 +37,13 @@ internal const val THERMAL_SCALE_MAX_C = 60.0
  * Maps a temperature to a severity band for thermal readings: 0 green (under 35 °C),
  * 1 amber (35 to under 40), 2 orange (40 to 45 inclusive), 3 red (over 45).
  * Pure so the widget palette and the app palette can share the same thresholds.
+ * NaN is not a temperature, so it returns the neutral band 0 instead of falling through to red.
  *
- * @param celsius the temperature in °C.
- * @return the band index, from 0 (cool) to 3 (hot).
+ * @param celsius the temperature in °C, or NaN when there is no reading.
+ * @return the band index, from 0 (cool or unknown) to 3 (hot).
  */
 internal fun thermalLevel(celsius: Double): Int = when {
+    celsius.isNaN() -> 0
     celsius < 35.0 -> 0
     celsius < 40.0 -> 1
     celsius <= 45.0 -> 2

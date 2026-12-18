@@ -39,6 +39,24 @@ class ThermalHelpersTest {
     }
 
     @Test
+    fun millidegreesToCelsius_wholeDegreeKernelsAreNotDividedAgain() {
+        // Some kernels write whole degrees: values under 1000 in absolute value are already °C.
+        assertEquals(38.0, millidegreesToCelsius(38000L)!!, 1e-9)
+        assertEquals(38.0, millidegreesToCelsius(38L)!!, 1e-9)
+        assertEquals(-5.0, millidegreesToCelsius(-5L)!!, 1e-9)
+        assertEquals(0.0, millidegreesToCelsius(0L)!!, 1e-9)
+    }
+
+    @Test
+    fun millidegreesToCelsius_wholeDegreeRangeStillChecked() {
+        // Whole-degree values are still limited to -20..150 °C.
+        assertNull(millidegreesToCelsius(999L))
+        assertEquals(150.0, millidegreesToCelsius(150L)!!, 1e-9)
+        assertEquals(-20.0, millidegreesToCelsius(-20L)!!, 1e-9)
+        assertNull(millidegreesToCelsius(-999L))
+    }
+
+    @Test
     fun millidegreesToCelsius_acceptsBothLimitsInclusive() {
         assertEquals(MIN_PLAUSIBLE_CELSIUS, millidegreesToCelsius(-20_000L)!!, 1e-9)
         assertEquals(MAX_PLAUSIBLE_CELSIUS, millidegreesToCelsius(150_000L)!!, 1e-9)
