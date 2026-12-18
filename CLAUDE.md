@@ -15,7 +15,9 @@ Android system monitor (Kotlin, Jetpack Compose Material 3, Glance widget). Pack
 - `core/StatModule.kt`: `StatModule { id, title, samples(intervalMs): Flow<Sample> }` and `Sample(timestampMs, value: Double?, unit, details: Map<String,String>)`. A null `value` means unavailable; the reason goes in `details["status"]`.
 - `core/SampleHub.kt`: one app-wide sampling pipeline (`states: SharedFlow<List<ModuleUiState>>`, `WhileSubscribed`). The ViewModel, the notification service and the widget all collect it so sensors are polled once. Do not add separate polling elsewhere.
 - `modules/`: one file per metric plus `ModuleRegistry.kt` (`allModules(context)`). Module ids: `cpu`, `ram`, `storage`, `battery`, `network`, `thermal` (thermal has its own widget and a Summary row).
-- `settings/SettingsRepository.kt`: DataStore settings (enabled modules, order, interval, per-module `DisplayStyle`, theme, notification flag).
+- `tile/StatsTileService.kt`: Quick Settings tile that toggles the live notification.
+- `core/HistoryStore.kt`: pure encode/decode of graph history; `SampleHub` saves it to `filesDir/history.txt` (at most once a minute) and reloads it if under an hour old.
+- `settings/SettingsRepository.kt`: DataStore settings (summary widget visibility, enabled modules, order, interval, per-module `DisplayStyle`, theme, notification flag).
 - `ui/`: `Dashboard.kt` (cards and detail pages), `Widgets.kt` (Canvas charts and gauges, `formatWithUnit`), `Colors.kt` (`severityColor`, accents, icons), `SettingsScreen.kt`. `MainActivity.kt` does navigation with a state variable, not a navigation library.
 - `service/StatsService.kt`: foreground service (`specialUse`) for the live notification; samples only while the screen is on.
 - `widget/`: Glance widgets. `StatsWidget` (+ `StatsWidgetReceiver`) is the Summary; `Cpu/Ram/Network/Storage/Battery/ThermalWidget` each extend `ModuleWidget` and draw only `Content()`. Shared palette, `renderGraph`/`RingGauge` bitmaps, `WidgetCard` and `formatRate` live in `WidgetCommon.kt` (separate from `ui/Colors.kt`); import them, don't copy.

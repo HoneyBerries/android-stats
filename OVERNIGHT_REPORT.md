@@ -52,10 +52,19 @@ Setup note: the container had no Android SDK. I installed one under `/opt/androi
 - The thermal "whole degrees if under 1000" heuristic could misread a tiny millidegree value (rare, documented in code).
 - Nothing was reverted; no task was blocked.
 
-## Needs your input
-1. **Real-device check.** CPU clock position, battery current units (some phones report mA, not µA), thermal zones and the alerts have only been compile-checked. Run Settings → Device support on a phone.
-2. Should alerts keep working only while the live notification is on, or should they work without it (manifest receiver or WorkManager)?
-3. Alerts treat "plugged in" as charging, so a weak charger that is still draining never triggers the low-battery alert. Intended?
-4. Should the Summary widget let you pick which modules it shows?
-5. Thermal zones: take the maximum of all, or an allowlist (cpu/soc/battery)?
-6. Dedicated Thermal home-screen widget, Quick Settings tile, history persistence across reboots (all in `OVERNIGHT_PLAN.md` follow-ups).
+## Second round (follow-ups, decided and built)
+- `8a3cdfb` Battery current: readings under 10 000 are treated as milliamps (some phones report mA). Still needs a real-device check.
+- `62ba671` Thermal home-screen widget; the Summary widget shows "+N more" when modules do not fit.
+- Summary widget module picker (Settings, "Summary widget" chips).
+- Graph history is saved to `filesDir/history.txt` (at most once a minute) and reloaded on start if under an hour old, so graphs survive process death and short restarts.
+- Quick Settings tile "Live stats" toggles the live notification. If notification permission is missing it opens the app. Starting a foreground service from a tile is untested on a device.
+- Low-battery alert now uses the real charge status instead of "plugged in", so a weak charger that still drains the battery no longer blocks it.
+
+## Decisions made
+- Thermal zones: the headline value is the battery temperature and every readable zone is its own row, so no max/allowlist rule is needed.
+- Alerts still need the live notification: Android does not allow a manifest receiver for battery changes, and the alternative (WorkManager) is a new dependency. Left as is and documented in Settings.
+
+## Still needs you
+1. **Real-device check** of CPU clock position, battery current units, thermal zones, alerts and the tile (all only compile-checked here).
+2. Release (R8) build: check the battery design capacity still shows.
+3. Alerts without the live notification (needs WorkManager or similar) if you want it.
