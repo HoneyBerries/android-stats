@@ -1,5 +1,6 @@
 package net.honeyberries.stats.modules
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.flowOn
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.time.Duration.Companion.milliseconds
 
 /** Reports battery percent, with temperature, voltage, current etc. as details. */
 class BatteryModule(private val context: Context) : StatModule {
@@ -25,7 +27,7 @@ class BatteryModule(private val context: Context) : StatModule {
         val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
         while (true) {
             emit(readBattery(bm))
-            delay(intervalMs)
+            delay(intervalMs.milliseconds)
         }
     }.flowOn(Dispatchers.IO)
 
@@ -210,6 +212,7 @@ class BatteryModule(private val context: Context) : StatModule {
      * Rated battery capacity in mAh from the hidden PowerProfile class.
      * Returns null if the reflection fails or the value looks bogus (some devices report 0 or 1000).
      */
+    @SuppressLint("PrivateApi")
     private fun designCapacityMah(): Double? = try {
         val cls = Class.forName("com.android.internal.os.PowerProfile")
         val profile = cls.getConstructor(Context::class.java).newInstance(context)

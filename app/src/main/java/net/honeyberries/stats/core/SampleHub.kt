@@ -1,5 +1,6 @@
 package net.honeyberries.stats.core
 
+import android.annotation.SuppressLint
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,10 +41,11 @@ private data class RunConfig(val ids: List<String>, val intervalMs: Long)
 @OptIn(ExperimentalCoroutinesApi::class)
 class SampleHub private constructor(context: Context) {
 
-    private val app = context.applicationContext
+    // Only the application context is used, and it is not stored as a field of its own
+    // (this class is held in a static, so a Context field would be flagged as a leak).
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val repo = SettingsRepository(app)
-    private val modules = allModules(app)
+    private val repo = SettingsRepository(context.applicationContext)
+    private val modules = allModules(context.applicationContext)
 
     private fun sampleStates(config: RunConfig): Flow<List<ModuleUiState>> {
         val chosen = config.ids.mapNotNull { id -> modules.firstOrNull { it.id == id } }
@@ -81,6 +83,8 @@ class SampleHub private constructor(context: Context) {
         .shareIn(scope, SharingStarted.WhileSubscribed(5000), replay = 1)
 
     companion object {
+        // Safe: SampleHub holds only the application context, never an Activity.
+        @SuppressLint("StaticFieldLeak")
         @Volatile private var instance: SampleHub? = null
         fun get(context: Context): SampleHub =
             instance ?: synchronized(this) {
