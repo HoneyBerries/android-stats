@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -86,23 +87,31 @@ private fun ModuleCard(state: ModuleUiState, onClick: () -> Unit) {
             ModuleIconBubble(moduleIcon(state.id), accentColor(state.id), size = 40.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(
-                    moduleTitle(state.id),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                // CPU shows clock position, not usage, so say so.
-                if (state.id == "cpu") {
-                    Text(
-                        "Clock speed",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                ModuleTitle(state.id, MaterialTheme.typography.titleMedium)
             }
             StatusDot(state.severity())
         }
         Spacer(Modifier.height(12.dp))
         StyledValue(state, state.style, compact = true)
+    }
+}
+
+/**
+ * Module name, plus the "Clock speed" subtitle for CPU (it shows clock position, not usage).
+ * Shared by the Overview cards and the detail page header. The caller provides the Column.
+ *
+ * @param id The module id, used to look up the title and to decide on the CPU subtitle.
+ * @param style The text style for the module name.
+ */
+@Composable
+private fun ModuleTitle(id: String, style: TextStyle) {
+    Text(moduleTitle(id), style = style)
+    if (id == "cpu") {
+        Text(
+            "Clock speed",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -130,18 +139,7 @@ fun ModuleDetailScreen(state: ModuleUiState?) {
                 ModuleIconBubble(moduleIcon(state.id), accent, size = 48.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(
-                        moduleTitle(state.id),
-                        style = MaterialTheme.typography.titleLarge,
-                    )
-                    // CPU shows clock position, not usage, so say so.
-                    if (state.id == "cpu") {
-                        Text(
-                            "Clock speed",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    ModuleTitle(state.id, MaterialTheme.typography.titleLarge)
                 }
                 StatusDot(state.severity())
             }

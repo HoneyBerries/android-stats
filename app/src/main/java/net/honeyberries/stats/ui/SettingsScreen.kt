@@ -19,9 +19,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -153,7 +153,7 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository, onOpenProbe:
                     Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    DisplayStyle.values().forEach { style ->
+                    DisplayStyle.entries.forEach { style ->
                         FilterChip(
                             selected = settings.styleFor(id) == style,
                             onClick = { scope.launch { repo.setStyle(id, style) } },
@@ -228,7 +228,7 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository, onOpenProbe:
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null)
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
                     }
                 }
             }
@@ -270,7 +270,7 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository, onOpenProbe:
         // --- Theme ---
         SectionLabel("Theme")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ThemeMode.values().forEach { mode ->
+            ThemeMode.entries.forEach { mode ->
                 FilterChip(
                     selected = settings.themeMode == mode,
                     onClick = { scope.launch { repo.setThemeMode(mode) } },
@@ -293,7 +293,7 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository, onOpenProbe:
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null)
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
             }
         }
     }
