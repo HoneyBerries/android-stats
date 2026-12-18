@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Stats</string>
+    <string name="widget_description">Live CPU, memory, battery and network stats</string>
+</resources>

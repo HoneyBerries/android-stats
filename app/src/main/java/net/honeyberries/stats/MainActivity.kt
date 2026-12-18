@@ -1,0 +1,193 @@
+package net.honeyberries.stats
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.viewmodel.compose.viewModel
+import net.honeyberries.stats.probe.ProbeScreen
+import net.honeyberries.stats.settings.AppSettings
+import net.honeyberries.stats.settings.SettingsRepository
+import net.honeyberries.stats.settings.ThemeMode
+import net.honeyberries.stats.settings.moduleTitle
+import net.honeyberries.stats.ui.DashboardViewModel
+import net.honeyberries.stats.ui.ModuleDetailScreen
+import net.honeyberries.stats.service.StatsService
+import net.honeyberries.stats.ui.OverviewScreen
+import net.honeyberries.stats.ui.SettingsScreen
+import net.honeyberries.stats.ui.moduleIcon
+import net.honeyberries.stats.ui.theme.StatsTheme
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        // If the live notification is switched on, make sure its service is running.
+        lifecycleScope.launch {
+            val on = SettingsRepository(applicationContext).settings.first().notificationEnabled
+            val allowed = Build.VERSION.SDK_INT < 33 ||
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            if (on && allowed) StatsService.start(this@MainActivity)
+        }
+        setContent { StatsApp() }
+    }
+}
+
+// Routes are either one of these names or a module id ("cpu", "ram", ...).
+private const val ROUTE_OVERVIEW = "overview"
+private const val ROUTE_SETTINGS = "settings"
+private const val ROUTE_PROBE = "probe"
+
+/** The bottom bar shows Overview plus this many enabled modules (max 5 items). */
+private const val MAX_BAR_MODULES = 4
+
+@Composable
+fun StatsApp() {
+    val context = LocalContext.current
+    val repo = remember { SettingsRepository(context.applicationContext) }
+    val settings by repo.settings.collectAsState(initial = AppSettings())
+
+    val dark = when (settings.themeMode) {
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
+
+    StatsTheme(darkTheme = dark) {
+        MainScaffold(repo, settings)
+    }
+}
+
+@Composable
+private fun MainScaffold(repo: SettingsRepository, settings: AppSettings) {
+    val vm: DashboardViewModel = viewModel()
+    val states by vm.uiState.collectAsState()
+
+    // Which page is showing. Simple state variable instead of a navigation library.
+    var route by rememberSaveable { mutableStateOf(ROUTE_OVERVIEW) }
+
+    val enabled = settings.enabledInOrder
+    val barModules = enabled.take(MAX_BAR_MODULES)
+
+    // A module route whose module got disabled (or an unknown route) falls back to Overview.
+    val current = when (route) {
+        ROUTE_OVERVIEW, ROUTE_SETTINGS, ROUTE_PROBE -> route
+        else -> if (route in enabled) route else ROUTE_OVERVIEW
+    }
+    // Where the back arrow goes (null = no back arrow on this page).
+    val backTarget: String? = when (current) {
+        ROUTE_OVERVIEW -> null
+        ROUTE_SETTINGS -> ROUTE_OVERVIEW
+        ROUTE_PROBE -> ROUTE_SETTINGS
+        else -> ROUTE_OVERVIEW
+    }
+    val title = when (current) {
+        ROUTE_OVERVIEW -> "Overview"
+        ROUTE_SETTINGS -> "Settings"
+        ROUTE_PROBE -> "Device support"
+        else -> moduleTitle(current)
+    }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        topBar = {
+            // The probe page draws its own app bar.
+            if (current != ROUTE_PROBE) {
+                StatsTopBar(
+                    title = title,
+                    showBack = backTarget != null,
+                    onBack = { route = backTarget ?: ROUTE_OVERVIEW },
+                    showSettingsButton = current != ROUTE_SETTINGS,
+                    onSettings = { route = ROUTE_SETTINGS },
+                )
+            }
+        },
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(
+                    selected = current == ROUTE_OVERVIEW,
+                    onClick = { route = ROUTE_OVERVIEW },
+                    icon = { Icon(Icons.Filled.Home, contentDescription = "Overview") },
+                    label = { Text("Overview") },
+                )
+                barModules.forEach { id ->
+                    NavigationBarItem(
+                        selected = current == id,
+                        onClick = { route = id },
+                        icon = { Icon(moduleIcon(id), contentDescription = moduleTitle(id)) },
+                        label = { Text(moduleTitle(id)) },
+                    )
+                }
+            }
+        },
+    ) { innerPadding ->
+        Box(Modifier.fillMaxSize().padding(innerPadding)) {
+            when (current) {
+                ROUTE_OVERVIEW -> OverviewScreen(states) { route = it }
+                ROUTE_SETTINGS -> SettingsScreen(settings, repo, onOpenProbe = { route = ROUTE_PROBE })
+                ROUTE_PROBE -> ProbeScreen(onBack = { route = ROUTE_SETTINGS })
+                else -> ModuleDetailScreen(states.firstOrNull { it.id == current })
+            }
+        }
+    }
+}
+
+/** App bar with an optional back arrow (left) and a settings gear (right). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StatsTopBar(
+    title: String,
+    showBack: Boolean,
+    onBack: () -> Unit,
+    showSettingsButton: Boolean,
+    onSettings: () -> Unit,
+) {
+    TopAppBar(
+        title = { Text(title) },
+        navigationIcon = {
+            if (showBack) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.Filled.ArrowBack, contentDescription = "Back")
+                }
+            }
+        },
+        actions = {
+            if (showSettingsButton) {
+                IconButton(onClick = onSettings) {
+                    Icon(Icons.Filled.Settings, contentDescription = "Settings")
+                }
+            }
+        },
+    )
+}

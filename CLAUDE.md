@@ -1,0 +1,34 @@
+# CLAUDE.md
+
+Guidance for AI coding agents working in this repo. Humans: see README.md.
+
+## What this is
+Android system monitor (Kotlin, Jetpack Compose Material 3, Glance widget) inspired by exelban/stats. Package `net.honeyberries.stats`, minSdk 30, targetSdk 37. No root and no Shizuku, by design.
+
+## Build and run
+- Build: `./gradlew :app:assembleDebug` (output `app/build/outputs/apk/debug/app-debug.apk`).
+- Install on the emulator or a phone: `adb install -r <apk>`. The SDK lives in `~/Android/Sdk` (see `local.properties`, which is not committed).
+- There are no unit tests yet. Verify UI changes by building, installing and taking screenshots (`adb exec-out screencap -p`). Check `adb logcat -d -s AndroidRuntime:E` for crashes.
+
+## Architecture
+- `core/StatModule.kt`: `StatModule { id, title, samples(intervalMs): Flow<Sample> }` and `Sample(timestampMs, value: Double?, unit, details: Map<String,String>)`. A null `value` means unavailable; the reason goes in `details["status"]`.
+- `core/SampleHub.kt`: one app-wide sampling pipeline (`states: SharedFlow<List<ModuleUiState>>`, `WhileSubscribed`). The ViewModel, the notification service and the widget all collect it so sensors are polled once. Do not add separate polling elsewhere.
+- `modules/`: one file per metric plus `ModuleRegistry.kt` (`allModules(context)`). Module ids: `cpu`, `ram`, `storage`, `battery`, `network`.
+- `settings/SettingsRepository.kt`: DataStore settings (enabled modules, order, interval, per-module `DisplayStyle`, theme, notification flag).
+- `ui/`: `Dashboard.kt` (cards and detail pages), `Widgets.kt` (Canvas charts and gauges, `formatWithUnit`), `Colors.kt` (`severityColor`, accents, icons), `SettingsScreen.kt`. `MainActivity.kt` does navigation with a state variable, not a navigation library.
+- `service/StatsService.kt`: foreground service (`specialUse`) for the live notification; samples only while the screen is on.
+- `widget/`: Glance widget (`StatsWidget`, `StatsWidgetReceiver`). It has its own colour constants, separate from `ui/Colors.kt`.
+- `probe/`: Device support page. `runProbe(context)` tests which sysfs files and APIs are readable.
+
+## Gotchas
+- CPU is **clock position**, not usage: `/proc/stat` is blocked for normal apps. Per core `(cur-min)/(max-min)`, averaged, unit `%`. Do not average raw MHz across clusters. `CpuModule.kt` has `FORCE_UNAVAILABLE` for testing the "not readable" state; it must be `false` when committing.
+- The emulator reports fake CPU frequencies (1 kHz), so CPU reads 0% there. Real-device behaviour is unconfirmed until someone runs Device support on a phone.
+- `details["status"]` is reserved for the "unavailable" message. Do not use that key for ordinary data (battery uses `State`).
+- Glance has two `ColorProvider`s: `androidx.glance.color.ColorProvider(day, night)` is a function, `androidx.glance.unit.ColorProvider` is the type. `StatsWidget.kt` imports both.
+- Top-process lists and real CPU usage are deliberately out of scope (need root or Shizuku).
+
+## Conventions
+- Keep code simple and commented; the author is new to Android.
+- Add dependencies through `gradle/libs.versions.toml`.
+- Edit the manifest and build files in the main session; keep delegated tasks to their own files.
+- Prefer delegating implementation work to Haiku subagents (cheaper) and review and build the result yourself.

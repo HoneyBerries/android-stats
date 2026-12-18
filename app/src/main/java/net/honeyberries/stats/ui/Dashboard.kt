@@ -1,0 +1,160 @@
+package net.honeyberries.stats.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import net.honeyberries.stats.settings.DisplayStyle
+import net.honeyberries.stats.settings.moduleTitle
+
+/** Overview tab: one summary card per enabled module. Tap a card to open its page. */
+@Composable
+fun OverviewScreen(states: List<ModuleUiState>, onOpen: (String) -> Unit) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (states.isEmpty()) {
+            Column(
+                Modifier.fillMaxWidth().padding(top = 48.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(
+                    Icons.Filled.Info,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(40.dp),
+                )
+                Text(
+                    "No modules enabled - open Settings",
+                    style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+        states.forEach { state ->
+            ModuleCard(state) { onOpen(state.id) }
+        }
+    }
+}
+
+/** Compact card on the Overview: icon, name, status dot, then the value. */
+@Composable
+private fun ModuleCard(state: ModuleUiState, onClick: () -> Unit) {
+    StatCard(onClick = onClick) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ModuleIconBubble(moduleIcon(state.id), accentColor(state.id))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    moduleTitle(state.id),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                // CPU shows clock position, not usage, so say so.
+                if (state.id == "cpu") {
+                    Text(
+                        "Clock speed",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            StatusDot(state.severity())
+        }
+        Spacer(Modifier.height(12.dp))
+        StyledValue(state, state.style, compact = true)
+    }
+}
+
+/** Full page for one module: big value in the chosen style, history chart, all details. */
+@Composable
+fun ModuleDetailScreen(state: ModuleUiState?) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (state == null) {
+            Text("Loading...", style = MaterialTheme.typography.titleMedium)
+            return@Column
+        }
+        val accent = accentColor(state.id)
+        val sample = state.sample
+
+        StatCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ModuleIconBubble(moduleIcon(state.id), accent, size = 44.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        moduleTitle(state.id),
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    // CPU shows clock position, not usage, so say so.
+                    if (state.id == "cpu") {
+                        Text(
+                            "Clock speed",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                StatusDot(state.severity())
+            }
+            Spacer(Modifier.height(16.dp))
+            StyledValue(state, state.style, compact = false)
+        }
+
+        // LINE style already includes the chart; otherwise add a history chart underneath.
+        if (state.style != DisplayStyle.LINE && state.history.size >= 2 && sample != null) {
+            StatCard {
+                Text("History", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                LineChart(
+                    state.history, sample.unit, state.severity(),
+                    Modifier.fillMaxWidth().height(140.dp),
+                )
+            }
+        }
+
+        // "status" is only the unavailable message (shown by Unavailable); "charging" is a logic flag, not a row.
+        val details = sample?.details.orEmpty().filterKeys { it != "status" && it != "charging" }
+        if (details.isNotEmpty()) {
+            StatCard {
+                Text("Details", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                details.forEach { (key, value) ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        iconForDetail(key)?.let { icon ->
+                            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(10.dp))
+                        }
+                        Text(key.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Text(value, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        }
+    }
+}

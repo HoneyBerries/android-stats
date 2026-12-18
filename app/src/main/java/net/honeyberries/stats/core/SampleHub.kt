@@ -1,0 +1,78 @@
+package net.honeyberries.stats.core
+
+import android.content.Context
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.runningFold
+import kotlinx.coroutines.flow.shareIn
+import net.honeyberries.stats.modules.allModules
+import net.honeyberries.stats.settings.DisplayStyle
+import net.honeyberries.stats.settings.SettingsRepository
+import net.honeyberries.stats.ui.ModuleUiState
+
+private const val HISTORY_SIZE = 60
+
+/** Which modules to run and how often. Changing a style must NOT restart sampling. */
+private data class RunConfig(val ids: List<String>, val intervalMs: Long)
+
+/**
+ * One app-wide sampling pipeline. The dashboard, the notification service and the
+ * home-screen widget all collect [states], so the sensor files are polled only once.
+ * Sampling runs only while at least one collector is active.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class SampleHub private constructor(context: Context) {
+
+    private val app = context.applicationContext
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val repo = SettingsRepository(app)
+    private val modules = allModules(app)
+
+    private fun sampleStates(config: RunConfig): Flow<List<ModuleUiState>> {
+        val chosen = config.ids.mapNotNull { id -> modules.firstOrNull { it.id == id } }
+        if (chosen.isEmpty()) return flowOf(emptyList())
+
+        val perModule: List<Flow<ModuleUiState>> = chosen.map { module ->
+            val start = ModuleUiState(module.id, module.title, null, emptyList(), DisplayStyle.TEXT)
+            module.samples(config.intervalMs)
+                .catch { e ->
+                    // A broken module shows "unavailable" instead of crashing the app.
+                    emit(Sample(System.currentTimeMillis(), null, "", mapOf("status" to (e.message ?: "Error"))))
+                }
+                .runningFold(start) { state, sample ->
+                    val v = sample.value
+                    val newHistory = if (v != null) (state.history + v).takeLast(HISTORY_SIZE) else state.history
+                    state.copy(sample = sample, history = newHistory)
+                }
+        }
+        return combine(perModule) { it.toList() }
+    }
+
+    /** Enabled modules in saved order, with the user's chosen style applied. */
+    val states: SharedFlow<List<ModuleUiState>> = repo.settings
+        .map { s -> Pair(RunConfig(s.enabledInOrder, s.intervalMs), s) }
+        .distinctUntilChanged { a, b -> a.first == b.first && a.second.styles == b.second.styles }
+        .flatMapLatest { (config, settings) ->
+            sampleStates(config).map { list -> list.map { it.copy(style = settings.styleFor(it.id)) } }
+        }
+        .shareIn(scope, SharingStarted.WhileSubscribed(5000), replay = 1)
+
+    companion object {
+        @Volatile private var instance: SampleHub? = null
+        fun get(context: Context): SampleHub =
+            instance ?: synchronized(this) {
+                instance ?: SampleHub(context).also { instance = it }
+            }
+    }
+}
