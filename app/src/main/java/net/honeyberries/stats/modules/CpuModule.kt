@@ -220,9 +220,12 @@ internal fun clockPosition(curKhz: Double?, minKhz: Double?, maxKhz: Double?): D
  * @param mhz The clock speed in megahertz.
  * @return The formatted speed, e.g. "2.40 GHz" or "780 MHz".
  */
-internal fun formatMhz(mhz: Double): String =
-    if (mhz >= 1000.0) String.format(Locale.US, "%.2f GHz", mhz / 1000.0)
-    else "${mhz.roundToInt()} MHz"
+internal fun formatMhz(mhz: Double): String {
+    // Decide on the rounded whole MHz, so 999.6 shows as "1.00 GHz" rather than "1000 MHz".
+    val whole = mhz.roundToInt()
+    return if (whole >= 1000) String.format(Locale.US, "%.2f GHz", mhz / 1000.0)
+    else "$whole MHz"
+}
 
 /**
  * Describes a group of cores in plain words.

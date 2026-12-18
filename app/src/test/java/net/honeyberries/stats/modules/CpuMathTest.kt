@@ -138,9 +138,11 @@ class CpuMathTest {
     }
 
     @Test
-    fun mhz_nearThousandRoundsToThousandMhz() {
-        // Current behaviour: 999.6 rounds to 1000 and is shown in MHz, not as 1.00 GHz.
-        assertEquals("1000 MHz", formatMhz(999.6))
+    fun mhz_nearThousandIsPromotedToGhz() {
+        // 999.6 rounds to 1000 MHz, so it is shown as 1.00 GHz rather than "1000 MHz".
+        assertEquals("1.00 GHz", formatMhz(999.6))
+        // 999.4 rounds to 999 and stays in MHz.
+        assertEquals("999 MHz", formatMhz(999.4))
     }
 
     @Test

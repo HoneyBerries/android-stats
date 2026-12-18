@@ -21,14 +21,24 @@ class FormatTest {
     }
 
     @Test
-    fun rate_justBelowKibibyteRoundsUpToThousandAndTwentyFour() {
-        // Current behaviour: 1023.9 rounds to "1024 B/s" rather than switching to KB/s.
-        assertEquals("1024 B/s", formatRate(1023.9))
+    fun rate_justBelowKibibyteIsPromotedToKb() {
+        // 1023.9 would round to 1024 B/s, so it moves up to KB/s instead.
+        assertEquals("1.0 KB/s", formatRate(1023.9))
+        assertEquals("1.0 KB/s", formatRate(1023.5))
+        // 1023.4 still rounds to 1023 and stays in bytes.
+        assertEquals("1023 B/s", formatRate(1023.4))
     }
 
     @Test
     fun rate_exactlyOneKibibyteSwitchesToKb() {
         assertEquals("1.0 KB/s", formatRate(1024.0))
+    }
+
+    @Test
+    fun rate_justBelowMebibyteIsPromotedToMb() {
+        // 1023.96 KB/s rounds to 1024.0 KB/s, so it shows as 1.0 MB/s.
+        assertEquals("1.0 MB/s", formatRate(1023.96 * 1024))
+        assertEquals("1.0 MB/s", formatRate(1048575.0))
     }
 
     @Test
@@ -56,6 +66,16 @@ class FormatTest {
         assertEquals("1.25 GB", formatBytes(1_342_177_280L))
     }
 
+    @Test
+    fun bytes_justBelowBoundaryIsPromoted() {
+        // 1023.96 KB rounds to 1024.0 KB, so it is shown as 1.0 MB, not "1024.0 KB".
+        assertEquals("1.0 MB", formatBytes(1048575L))
+        // 1023.96 MB rounds to 1024.0 MB, so it is shown as 1.00 GB, not "1024.0 MB".
+        assertEquals("1.00 GB", formatBytes(1073741823L))
+        // 1023.4 KB still rounds to 1023.4 and stays in KB.
+        assertEquals("1023.4 KB", formatBytes(1047961L))
+    }
+
     // ---- formatGb ----
 
     @Test
@@ -63,6 +83,16 @@ class FormatTest {
         val threeAndAHalfGb = 3L * 1024 * 1024 * 1024 + 512L * 1024 * 1024
         assertEquals("3.5 GB", formatGb(threeAndAHalfGb, wholeFrom = 10.0))
         assertEquals("0.0 GB", formatGb(0L, wholeFrom = 10.0))
+    }
+
+    @Test
+    fun gb_justBelowThresholdIsPromotedToWhole() {
+        // 9.96 GB rounds to 10.0, so it shows as "10 GB", not "10.0 GB".
+        val nearTenGb = (9.96 * 1024 * 1024 * 1024).toLong()
+        assertEquals("10 GB", formatGb(nearTenGb, wholeFrom = 10.0))
+        // 9.9 GB stays on one decimal.
+        val nineNinePoint = (9.94 * 1024 * 1024 * 1024).toLong()
+        assertEquals("9.9 GB", formatGb(nineNinePoint, wholeFrom = 10.0))
     }
 
     @Test
