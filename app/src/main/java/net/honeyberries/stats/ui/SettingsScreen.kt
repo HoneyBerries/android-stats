@@ -39,7 +39,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.filled.Widgets
 import net.honeyberries.stats.service.StatsService
+import net.honeyberries.stats.widget.BatteryWidgetReceiver
+import net.honeyberries.stats.widget.CpuWidgetReceiver
+import net.honeyberries.stats.widget.NetworkWidgetReceiver
+import net.honeyberries.stats.widget.RamWidgetReceiver
 import net.honeyberries.stats.widget.StatsWidgetReceiver
+import net.honeyberries.stats.widget.StorageWidgetReceiver
 import kotlinx.coroutines.launch
 import net.honeyberries.stats.settings.AppSettings
 import net.honeyberries.stats.settings.DisplayStyle
@@ -164,26 +169,42 @@ fun SettingsScreen(settings: AppSettings, repo: SettingsRepository, onOpenProbe:
             }
         }
 
-        // --- Home-screen widget ---
+        // --- Home-screen widgets (one row per widget type) ---
         val widgetManager = remember { AppWidgetManager.getInstance(context) }
         if (widgetManager.isRequestPinAppWidgetSupported) {
-            StatCard(accent = MaterialTheme.colorScheme.primary, onClick = {
-                widgetManager.requestPinAppWidget(
-                    ComponentName(context, StatsWidgetReceiver::class.java), null, null,
-                )
-            }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    ModuleIconBubble(Icons.Filled.Widgets, MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Add widget to home screen", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "Updates live while the notification is on",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+            Text("Home-screen widgets", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Widgets update live while the notification is on",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            // Label, short description and receiver for each widget we ship.
+            val widgetChoices = listOf(
+                Triple("Summary", "All your enabled stats in one widget", StatsWidgetReceiver::class.java),
+                Triple("CPU", "Clock position with history graph", CpuWidgetReceiver::class.java),
+                Triple("Memory", "Memory use with history graph", RamWidgetReceiver::class.java),
+                Triple("Storage", "Storage used as a ring gauge", StorageWidgetReceiver::class.java),
+                Triple("Battery", "Level, charging state and health", BatteryWidgetReceiver::class.java),
+                Triple("Network", "Download and upload speed", NetworkWidgetReceiver::class.java),
+            )
+            widgetChoices.forEach { (label, description, receiver) ->
+                StatCard(accent = MaterialTheme.colorScheme.primary, onClick = {
+                    // Asks Android to pin this widget; the user confirms placement.
+                    widgetManager.requestPinAppWidget(ComponentName(context, receiver), null, null)
+                }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ModuleIconBubble(Icons.Filled.Widgets, MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Add $label widget", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null)
                     }
-                    Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null)
                 }
             }
         }
