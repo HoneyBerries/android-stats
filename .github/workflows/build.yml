@@ -1,0 +1,36 @@
+# Builds the debug APK on every push and pull request to main.
+# If the code doesn't compile, the check goes red.
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest   # a fresh Linux VM; the Android SDK is preinstalled on it
+    steps:
+      # Download the repo's code onto the VM.
+      - uses: actions/checkout@v4
+
+      # Install a JDK. Android Gradle Plugin 9 needs JDK 17 or newer.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+
+      # Sets up Gradle and caches downloaded dependencies between runs (much faster).
+      - uses: gradle/actions/setup-gradle@v4
+
+      # The wrapper script is committed as plain text; make sure it is executable.
+      - run: chmod +x gradlew
+
+      # The actual build: same command you run locally.
+      - run: ./gradlew :app:assembleDebug
+
+      # Keep the APK so you can download it from the run's page.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
